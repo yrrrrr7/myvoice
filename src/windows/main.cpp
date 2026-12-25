@@ -347,7 +347,7 @@ void appliquerMaj() {
     wstring m=monChemin(); bool marche=gMarche; DeleteFileW((m+L".old").c_str());
     if (!MoveFileW(m.c_str(),(m+L".old").c_str())) { gMajPrete=false; return; }
     if (!MoveFileW((m+L".new").c_str(),m.c_str())) { MoveFileW((m+L".old").c_str(),m.c_str()); gMajPrete=false; return; }
-    sauver(); retirerIcone(); arreterAudio(); if (gMutex) CloseHandle(gMutex); gMutex=0; lancer(m,IsWindowVisible(gWnd)==0?L"/demarrage":marche?L"/marche":L""); ExitProcess(0);
+    sauver(); arreterAudio(); if (gMutex) CloseHandle(gMutex); gMutex=0; lancer(m,IsWindowVisible(gWnd)==0?L"/demarrage":marche?L"/marche":L""); retirerIcone(); ExitProcess(0);
 }
 
 // ---- installation : une copie dans le dossier de l'utilisateur, des raccourcis, et de quoi désinstaller
@@ -767,6 +767,7 @@ void poserIcone() {
 }
 void retirerIcone() { Shell_NotifyIconW(NIM_DELETE,&gIcone); }
 void suivreIcone() { wstring b=bulle(); if (b==gBulle) return; gBulle=b; gIcone.uFlags=NIF_TIP|NIF_SHOWTIP; lstrcpynW(gIcone.szTip,b.c_str(),128); Shell_NotifyIconW(NIM_MODIFY,&gIcone); }
+void quitter() { oublierEssai(); sauver(); arreterAudio(); if (gMutex) CloseHandle(gMutex); gMutex=0; ShowWindow(gWnd,SW_HIDE); retirerIcone(); ExitProcess(0); }      // l'icône en dernier : la retirer peut prendre un moment
 void rangerFenetre() {
     oublierEssai(); gPage=0; fermerListe(); lacher(true); sauver(); ShowWindow(gWnd,SW_HIDE);
     if (lireIni(L"bulle")!=L"1") {      // expliqué une seule fois
@@ -780,7 +781,7 @@ void menuIcone() {
     AppendMenuW(v,MF_SEPARATOR,0,0); AppendMenuW(v,MF_STRING|(gReglages.actif?0:MF_CHECKED),99,L"Sans config (ma vraie voix)"); AppendMenuW(m,MF_POPUP,(UINT_PTR)v,L"Changer de voix");
     if (gMajPrete) AppendMenuW(m,MF_STRING,3,L"Mettre à jour"); AppendMenuW(m,MF_SEPARATOR,0,0); AppendMenuW(m,MF_STRING,4,L"Quitter");
     POINT p; GetCursorPos(&p); SetForegroundWindow(gWnd); int c=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON|TPM_BOTTOMALIGN,p.x,p.y,0,gWnd,0); PostMessageW(gWnd,WM_NULL,0,0); DestroyMenu(m); gSale=true;
-    if (c==1) montrerFenetre(); else if (c==2) prendre(Z_START); else if (c==3) appliquerMaj(); else if (c==4) DestroyWindow(gWnd); else if (c==99) prendre(Z_NORMAL); else if (c>=100&&c<100+(int)gVoix.size()) mettreVoix(c-100);
+    if (c==1) montrerFenetre(); else if (c==2) prendre(Z_START); else if (c==3) appliquerMaj(); else if (c==4) quitter(); else if (c==99) prendre(Z_NORMAL); else if (c>=100&&c<100+(int)gVoix.size()) mettreVoix(c-100);
 }
 LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     float x=GET_X_LPARAM(b)*96.f/gDpi, y=GET_Y_LPARAM(b)*96.f/gDpi;
@@ -788,7 +789,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     if (gBarre&&m==gBarre) { poserIcone(); return 0; }      // l'explorateur a redémarré
     switch (m) {
     case WM_CLOSE: rangerFenetre(); return 0;
-    case WM_QUITTER: DestroyWindow(w); return 0;
+    case WM_QUITTER: quitter(); return 0;
     case WM_ENDSESSION: if (a) sauver(); return 0;
     case WM_ICONE: if (LOWORD(b)==WM_LBUTTONUP) montrerFenetre(); else if (LOWORD(b)==WM_RBUTTONUP) menuIcone(); return 0;
     case WM_NCHITTEST: { POINT p={GET_X_LPARAM(b),GET_Y_LPARAM(b)}; ScreenToClient(w,&p); if (!gListe&&p.y<S(48)&&!sous(p.x*96.f/gDpi,p.y*96.f/gDpi)) return HTCAPTION; return HTCLIENT; }
