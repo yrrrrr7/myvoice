@@ -138,7 +138,7 @@ struct Curseur { const wchar_t *cle,*nom,*unite; double mini,maxi,pas; double Re
 const Curseur CUR[5]={{L"config",L"Effet config",L"%",0,100,5,&Reglages::config},{L"hauteur",L"Hauteur de la voix",L"demi-tons",-12,12,.5,&Reglages::hauteur},
                 {L"basses",L"Basses en plus",L"dB",0,12,.5,&Reglages::basses},{L"volume",L"Volume",L"dB",-20,20,.5,&Reglages::volume},
                 {L"bruit",L"Coupe-bruit",L"dB",-60,-20,1,&Reglages::bruit}};
-enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_AIDE=15,Z_GARDER=16,Z_EFFACER,Z_NOUVELLE,Z_DEFAUT,Z_VOIX=20,Z_CUR=40,Z_RECAL=46,Z_ITEM=50,Z_MAX=150 };
+enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_AIDE=15,Z_GARDER=16,Z_EFFACER,Z_NOUVELLE,Z_DEFAUT,Z_VOIX=20,Z_CUR=40,Z_RECAL=46,Z_AUTO,Z_ITEM=50,Z_MAX=150 };
 struct Zone { int id; Rf r; };
 std::vector<Zone> gZones;
 HWND gWnd; wstring gIni, gEtat; int gDpi=96, gTheme=2, gPage=0, gSurvol=0, gFocus=0, gTire=-1, gListe=0, gDefile=0;
@@ -171,13 +171,14 @@ void lireAppris() {      // le réglage Clean dépend du micro : un autre micro,
 }
 void garderAppris() { wstring t; for (int k=0;k<Clean::M;k++) { gAppris[k]=gMoteur->clean.gains[k]; wchar_t b[24]; swprintf(b,24,L"%.2f|",gAppris[k]); t+=b; } gAppriseOk=true; ecrireIni(L"clean_micro",nomChoix(0)); ecrireIni(L"clean_courbe",t); }
 int calibrage() { return gMoteur&&gReglages.actif&&gReglages.clean>0&&gMoteur->clean.appris<Clean::UTILE?gMoteur->clean.appris*100/Clean::UTILE:-1; }
-void demarrer() {
+bool gAuDemarrage=false; int gAttente=0;      // lancé par Windows : fenêtre réduite, voix allumée dès que le micro est prêt
+void demarrer(bool discret=false) {
     int m=gChoix[0], s=gChoix[1], c=gChoix[2];
-    if (m<0||s<0) { MessageBoxW(gWnd,L"Il faut un micro et un casque branchés.",L"My Voice",MB_ICONWARNING); return; }
+    if (m<0||s<0) { if (!discret) MessageBoxW(gWnd,L"Il faut un micro et un casque branchés.",L"My Voice",MB_ICONWARNING); return; }
     lireAppris(); std::vector<Appareil*> v={&gSorties[s]};
     if (gEcoutes && c>=0 && c!=s) v.push_back(&gSorties[c]);
     ma_result e; gMarche=demarrerAudio(gMicros[m],v,e); majEtat();
-    if (!gMarche) {
+    if (!gMarche&&!discret) {
         wstring t=L"Impossible d'ouvrir l'audio ("+large(ma_result_description(e))+L").\n\nVérifie que le micro est branché et autorisé dans Windows : Paramètres > Confidentialité et sécurité > Microphone.";
         MessageBoxW(gWnd,t.c_str(),L"My Voice",MB_ICONERROR);
     }
@@ -339,7 +340,7 @@ void appliquerMaj() {
     wstring m=monChemin(); bool marche=gMarche; DeleteFileW((m+L".old").c_str());
     if (!MoveFileW(m.c_str(),(m+L".old").c_str())) { gMajPrete=false; return; }
     if (!MoveFileW((m+L".new").c_str(),m.c_str())) { MoveFileW((m+L".old").c_str(),m.c_str()); gMajPrete=false; return; }
-    sauver(); arreterAudio(); if (gMutex) CloseHandle(gMutex); gMutex=0; lancer(m,marche?L"/marche":L""); ExitProcess(0);
+    sauver(); arreterAudio(); if (gMutex) CloseHandle(gMutex); gMutex=0; lancer(m,gAuDemarrage&&IsIconic(gWnd)?L"/demarrage":marche?L"/marche":L""); ExitProcess(0);
 }
 
 // ---- installation : une copie dans le dossier de l'utilisateur, des raccourcis, et de quoi désinstaller
@@ -349,6 +350,19 @@ wstring cheminInstalle() { return dossier(CSIDL_LOCAL_APPDATA)+L"\\MyVoice\\MyVo
 void raccourci(const wstring& lnk, const wstring& exe) {
     IShellLinkW* l=0; if (FAILED(CoCreateInstance(CLSID_ShellLink,0,CLSCTX_INPROC_SERVER,IID_IShellLinkW,(void**)&l))) return;
     l->SetPath(exe.c_str()); l->SetDescription(L"Modificateur de voix"); IPersistFile* f=0; if (SUCCEEDED(l->QueryInterface(IID_IPersistFile,(void**)&f))) { f->Save(lnk.c_str(),1); f->Release(); } l->Release();
+}
+const wchar_t* CLE_AUTO=L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"; bool gAuto=false;
+bool lireAuto() { return RegGetValueW(HKEY_CURRENT_USER,CLE_AUTO,L"MyVoice",RRF_RT_REG_SZ,0,0,0)==ERROR_SUCCESS; }
+void mettreAuto(bool oui) {
+    if (oui) { wstring v=L"\""+monChemin()+L"\" /demarrage"; RegSetKeyValueW(HKEY_CURRENT_USER,CLE_AUTO,L"MyVoice",REG_SZ,v.c_str(),(DWORD)(v.size()+1)*2); }
+    else RegDeleteKeyValueW(HKEY_CURRENT_USER,CLE_AUTO,L"MyVoice");
+    gAuto=lireAuto();
+}
+void attendreMicro() {      // au démarrage de Windows, le casque peut mettre quelques secondes à arriver
+    static wstring mic=lireIni(L"micro"), sor=lireIni(L"sortie"), cas=lireIni(L"casque"); static int essais=0;
+    appareils(mic,sor,cas); gSale=true; bool la=mic.empty()||(nomChoix(0)==mic&&(!estCable(sor)||nomChoix(1)==sor));
+    if (la||++essais>=30) demarrer(true);
+    if (gMarche||essais>=30) gAttente=0; else gAttente=60;
 }
 bool installer() {
     wstring d=cheminInstalle(); CreateDirectoryW((dossier(CSIDL_LOCAL_APPDATA)+L"\\MyVoice").c_str(),0); DeleteFileW((d+L".old").c_str()); MoveFileW(d.c_str(),(d+L".old").c_str());
@@ -362,7 +376,7 @@ bool installer() {
 void desinstaller() {
     if (MessageBoxW(0,L"Désinstaller My Voice de ce PC ?",L"My Voice",MB_YESNO|MB_ICONQUESTION)!=IDYES) return;
     HWND w=FindWindowW(L"MyVoice",0); if (w) { SendMessageTimeoutW(w,WM_CLOSE,0,0,SMTO_ABORTIFHUNG,3000,0); Sleep(500); }
-    DeleteFileW((dossier(CSIDL_DESKTOPDIRECTORY)+L"\\My Voice.lnk").c_str()); DeleteFileW((dossier(CSIDL_PROGRAMS)+L"\\My Voice.lnk").c_str()); RegDeleteKeyW(HKEY_CURRENT_USER,CLE);
+    DeleteFileW((dossier(CSIDL_DESKTOPDIRECTORY)+L"\\My Voice.lnk").c_str()); DeleteFileW((dossier(CSIDL_PROGRAMS)+L"\\My Voice.lnk").c_str()); RegDeleteKeyW(HKEY_CURRENT_USER,CLE); mettreAuto(false);
     wstring d=cheminInstalle(), dir=dossier(CSIDL_LOCAL_APPDATA)+L"\\MyVoice"; DeleteFileW((d+L".old").c_str()); DeleteFileW((d+L".new").c_str());
     wstring c=L"cmd.exe /c ping -n 3 127.0.0.1 >nul & del \""+d+L"\" & rmdir \""+dir+L"\""; STARTUPINFOW s={sizeof s}; PROCESS_INFORMATION p; if (CreateProcessW(0,&c[0],0,0,0,CREATE_NO_WINDOW,0,0,&s,&p)) { CloseHandle(p.hThread); CloseHandle(p.hProcess); }
     MessageBoxW(0,L"My Voice est désinstallé.",L"My Voice",MB_ICONINFORMATION);
@@ -387,7 +401,7 @@ void placer() {
     } else if (gPage==1) {
         z(Z_SORTIE,24,108,412,42); z(Z_CASQUE,24,182,412,42);
         for (int i=0;i<5;i++) z(Z_CUR+i,24,244+i*61,412,50);
-        z(Z_ACTIF,24,562,412,36); z(Z_GARDER,24,602,202,38); z(Z_DEFAUT,234,602,202,38); bool rc=gReglages.clean>0&&persoActive()<0; z(Z_NOUVELLE,24,646,persoActive()>=0||rc?202:412,34); if (rc) z(Z_RECAL,234,646,202,34); if (persoActive()>=0) z(Z_EFFACER,234,646,202,34);
+        z(Z_ACTIF,24,562,412,36); z(Z_GARDER,24,602,202,38); z(Z_DEFAUT,234,602,202,38); bool rc=gReglages.clean>0&&persoActive()<0; z(Z_NOUVELLE,24,646,persoActive()>=0||rc?202:412,34); if (rc) z(Z_RECAL,234,646,202,34); z(Z_AUTO,24,688,412,36); if (persoActive()>=0) z(Z_EFFACER,234,646,202,34);
     }
 }
 int sous(float x, float y) { for (auto& z:gZones) if (z.r.Contains(x,y)) return z.id; return 0; }
@@ -432,7 +446,7 @@ void icone(Graphics& g, int i, float x, float y, Color c) {   // centrée sur x,
     }
 }
 void interrupteur(Graphics& g, int id, const wchar_t* t, bool on) {
-    Rf r=id==Z_ECOUTE?Rf(24,578+gBas,412,36):Rf(24,562,412,36); ecrire(g,t,Rf(r.X+2,r.Y,r.Width-60,r.Height),14.5f,T().texte);
+    Rf r=id==Z_AUTO?Rf(24,688,412,36):id==Z_ECOUTE?Rf(24,578+gBas,412,36):Rf(24,562,412,36); ecrire(g,t,Rf(r.X+2,r.Y,r.Width-60,r.Height),14.5f,T().texte);
     Rf s(r.GetRight()-46,r.Y+r.Height/2-12,44,24); boite(g,s,24,on?T().accent:mel(T().carte,T().survol,gChaud[id]),on?T().accent:T().doux);
     SolidBrush b(on?T().surAccent:T().doux); g.FillEllipse(&b,on?s.X+23:s.X+4,s.Y+4,16.f,16.f);
 }
@@ -570,7 +584,7 @@ void dessiner(Graphics& g) {
             float h=gTire==i?1:gChaud[Z_CUR+i]; halo(g,x,y,22,t.lueur,.5f*h); SolidBrush b(gTheme==1?t.accent:hx(0xFFFFFF)); g.FillEllipse(&b,x-8,y-8,16.f,16.f);
         }
         interrupteur(g,Z_ACTIF,L"Effet activé (coupe pour ta vraie voix)",gReglages.actif);
-        bool m=modifiee(); plat(Z_GARDER,m?L"Enregistrer":L"Enregistré",m); plat(Z_DEFAUT,L"Remettre par défaut",false); plat(Z_NOUVELLE,L"Créer une nouvelle voix",false); plat(Z_EFFACER,L"Supprimer cette voix",false); plat(Z_RECAL,L"Refaire le calibrage",false);
+        bool m=modifiee(); plat(Z_GARDER,m?L"Enregistrer":L"Enregistré",m); plat(Z_DEFAUT,L"Remettre par défaut",false); plat(Z_NOUVELLE,L"Créer une nouvelle voix",false); plat(Z_EFFACER,L"Supprimer cette voix",false); plat(Z_RECAL,L"Refaire le calibrage",false); interrupteur(g,Z_AUTO,L"Lancer au démarrage du PC",gAuto);
     }
     if (gListe) {
         Rf c=champListe(gListe); int k=gListe-Z_MICRO, n=(int)table(k).size(), v=std::min(n,VUS); Rf r(c.X,c.Y+c.Height+6,c.Width,v*38+10.f);
@@ -626,7 +640,7 @@ void prendre(int id) {
     case Z_FERMER: PostMessageW(gWnd,WM_CLOSE,0,0); break;
     case Z_REDUIRE: ShowWindow(gWnd,SW_MINIMIZE); break;
     case Z_REGLAGES: if (gPage) oublierEssai(); gPage=!gPage; break;
-    case Z_START: if (gMarche) arreter(); else demarrer(); break;
+    case Z_START: gAttente=0; if (gMarche) arreter(); else demarrer(); break;
     case Z_MICRO: case Z_SORTIE: case Z_CASQUE: ouvrirListe(id); break;
     case Z_ECOUTE: gEcoutes=!gEcoutes; if (gMarche) demarrer(); break;
     case Z_MAJ: appliquerMaj(); break;
@@ -635,6 +649,7 @@ void prendre(int id) {
     case Z_GARDER: enregistrer(); break;
     case Z_DEFAUT: parDefautVoix(); break;
     case Z_NOUVELLE: garderVoix(); break;
+    case Z_AUTO: mettreAuto(!gAuto); break;
     case Z_EFFACER: { int i=persoActive(); if (i>=0) { gMods.erase(gId); garderMod(gId); gVoix.erase(gVoix.begin()+i); garderPersos(); mettreVoix(0); dimensionner(); } break; }
     case Z_NORMAL: gVerrou.prendre(); gReglages.actif=false; gVerrou.rendre(); break;
     case Z_ACTIF: gVerrou.prendre(); gReglages.actif=!gReglages.actif; gVerrou.rendre(); break;
@@ -659,7 +674,7 @@ bool touche(WPARAM k) {
         placer(); int n=(int)gZones.size(), i=-1; for (int j=0;j<n;j++) if (gZones[j].id==gFocus) i=j;
         bool av=GetKeyState(VK_SHIFT)>=0; if (i<0) i=av?2:0; i=(i+(av?1:n-1))%n; gFocus=gZones[i].id; return true;
     }
-    if (k==VK_RETURN||k==VK_SPACE) { if (gFocus&&(gFocus<Z_CUR||gFocus==Z_RECAL)) prendre(gFocus); return true; }
+    if (k==VK_RETURN||k==VK_SPACE) { if (gFocus&&(gFocus<Z_CUR||gFocus==Z_RECAL||gFocus==Z_AUTO)) prendre(gFocus); return true; }
     if ((k==VK_LEFT||k==VK_RIGHT)&&gFocus>=Z_CUR&&gFocus<Z_CUR+5) { int i=gFocus-Z_CUR; regler(i,gReglages.*CUR[i].val+(k==VK_RIGHT?1:-1)*CUR[i].pas); return true; }
     return false;
 }
@@ -696,6 +711,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_MOUSEWHEEL: if (gListe) { int n=(int)table(gListe-Z_MICRO).size(); gDefile=std::max(0,std::min(std::max(0,n-VUS),gDefile-GET_WHEEL_DELTA_WPARAM(a)/120)); placer(); } return 0;
     case WM_KEYDOWN: if (touche(a)) return 0; break;
     case WM_TIMER: {
+        if (gAttente>0&&--gAttente==0) { if (gMarche) gAttente=0; else attendreMicro(); }
         if (gMarche) for (int k=0;k<gNbDev;k++) if (ma_device_get_state(&gDev[k])==ma_device_state_stopped) { arreter(); gSale=true; gEtat=L"Un appareil a été débranché. Rebranche-le, puis relance."; break; }
         { bool m=gMoteur&&gMoteur->muet>200; if (m!=gSilence) { gSilence=m; gSale=true; } int k=calibrage(); if (k!=gCalib) { if (k<0&&gCalib>=0&&gMoteur&&gMoteur->clean.appris>=Clean::UTILE) garderAppris(); gCalib=k; gSale=true; } }
         static int n=0; n++;
@@ -708,7 +724,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
         return 0; }
     case WM_VOIX: { auto* l=(std::vector<Voix>*)b; poserVoix(*l); delete l; return 0; }
     case WM_MAJ: {     // tout de suite si on vient d'ouvrir, sinon un bouton, et jamais deux fois la même toute seule
-        gMajPrete=gSale=true; if (!gMarche&&GetTickCount64()-gDebut<20000&&_wtoi(lireIni(L"essai").c_str())!=(int)a) { ecrireIni(L"essai",std::to_wstring((int)a)); appliquerMaj(); }
+        gMajPrete=gSale=true; if ((!gMarche||(gAuDemarrage&&IsIconic(w)))&&GetTickCount64()-gDebut<20000&&_wtoi(lireIni(L"essai").c_str())!=(int)a) { ecrireIni(L"essai",std::to_wstring((int)a)); appliquerMaj(); }
         return 0; }
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: { PAINTSTRUCT p; HDC h=BeginPaint(w,&p); BitBlt(h,0,0,S(LARG),S(HAUT),gMem,0,0,SRCCOPY); EndPaint(w,&p); return 0; }
@@ -735,8 +751,8 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int montrer) {
     gWnd=CreateWindowExW(WS_EX_APPWINDOW,L"MyVoice",L"My Voice",WS_POPUP|WS_SYSMENU|WS_MINIMIZEBOX,(z.left+z.right-l)/2,(z.top+z.bottom-h)/2,l,h,0,0,hi,0);
     DWORD coins=2; DwmSetWindowAttribute(gWnd,33,&coins,sizeof coins);      // coins arrondis (Windows 11)
     ma_backend b=ma_backend_wasapi; gCtxOk=ma_context_init(&b,1,nullptr,&gCtx)==MA_SUCCESS;
-    charger(); gAvant=GetTickCount(); rendre(); ShowWindow(gWnd,montrer); SetTimer(gWnd,1,33,0);
-    gDebut=GetTickCount64(); if (wcsstr(GetCommandLineW(),L"/marche")) demarrer(); CloseHandle(CreateThread(0,0,filMaj,0,0,0));
+    charger(); gAvant=GetTickCount(); gAuto=lireAuto(); gAuDemarrage=wcsstr(GetCommandLineW(),L"/demarrage")!=0; rendre(); ShowWindow(gWnd,gAuDemarrage?SW_SHOWMINNOACTIVE:montrer); SetTimer(gWnd,1,33,0);
+    gDebut=GetTickCount64(); if (gAuDemarrage) attendreMicro(); else if (wcsstr(GetCommandLineW(),L"/marche")) demarrer(); CloseHandle(CreateThread(0,0,filMaj,0,0,0));
     MSG m; while (GetMessageW(&m,0,0,0)>0) { TranslateMessage(&m); DispatchMessageW(&m); }
     GdiplusShutdown(gt); return 0;
 }
