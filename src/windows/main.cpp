@@ -13,6 +13,8 @@ namespace Gdiplus { using std::min; using std::max; }
 #include <shlobj.h>
 #include <string>
 #include <vector>
+#include <map>
+#include <array>
 #include <cwctype>
 #include <winhttp.h>
 #include <bcrypt.h>
@@ -123,14 +125,14 @@ const Theme THEMES[3]={
  {L"Sombre",hx(0x22242D),hx(0x111217),hx(0x2A2D37),hx(0x373B48),hx(0x3B3F4C),hx(0xF4F3F0),hx(0xA9ADBB),hx(0xF0A63A),hx(0x1B1408),hx(0xF0A63A)},
  {L"Clair",hx(0xFBFBFD),hx(0xE3E8F1),hx(0xFFFFFF),hx(0xEFF3FA),hx(0xCDD5E2),hx(0x1C2433),hx(0x566076),hx(0x2456D6),hx(0xFFFFFF),hx(0x5B8CFF)},
  {L"Noël",hx(0x17503D),hx(0x08231B),hx(0x1B4A3A),hx(0x256150),hx(0x35705C),hx(0xFFF8EA),hx(0xB5D0C2),hx(0xD62B3F),hx(0xFFFFFF),hx(0xFFC857)}};
-struct Voix { wstring id, nom; double hauteur=0, config=0, basses=0, volume=0; bool robot=false; int icone=0; bool perso=false; };
+struct Voix { wstring id, nom; double hauteur=0, config=0, basses=0, volume=0, bruit=-50; bool robot=false; int icone=0; bool perso=false; };
 std::vector<Voix> gVoix;
 wstring gId;     // dernière voix choisie, pour départager deux voix identiques
 struct Curseur { const wchar_t *cle,*nom,*unite; double mini,maxi,pas; double Reglages::*val; };
 const Curseur CUR[5]={{L"config",L"Effet config",L"%",0,100,5,&Reglages::config},{L"hauteur",L"Hauteur de la voix",L"demi-tons",-12,12,.5,&Reglages::hauteur},
                 {L"basses",L"Basses en plus",L"dB",0,12,.5,&Reglages::basses},{L"volume",L"Volume",L"dB",-20,20,.5,&Reglages::volume},
                 {L"bruit",L"Coupe-bruit",L"dB",-60,-20,1,&Reglages::bruit}};
-enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_GARDER=16,Z_EFFACER,Z_VOIX=20,Z_CUR=40,Z_ITEM=50,Z_MAX=150 };
+enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_GARDER=16,Z_EFFACER,Z_NOUVELLE,Z_DEFAUT,Z_VOIX=20,Z_CUR=40,Z_ITEM=50,Z_MAX=150 };
 struct Zone { int id; Rf r; };
 std::vector<Zone> gZones;
 HWND gWnd; wstring gIni, gEtat; int gDpi=96, gTheme=2, gPage=0, gSurvol=0, gFocus=0, gTire=-1, gListe=0, gDefile=0;
@@ -185,22 +187,20 @@ void appareils(const wstring& mic, const wstring& sor, const wstring& cas) {
 }
 void charger() {
     appareils(lireIni(L"micro"),lireIni(L"sortie"),lireIni(L"casque"));
-    for (auto& c:CUR) { wstring v=lireIni(c.cle); if (!v.empty()) gReglages.*c.val=std::min(std::max(_wtof(v.c_str()),c.mini),c.maxi); }
-    gReglages.robot=lireIni(L"robot")==L"1"; gReglages.actif=lireIni(L"actif")!=L"0"; wstring t=lireIni(L"theme"); if (!t.empty()) gTheme=std::min(2,std::max(0,_wtoi(t.c_str())));
+    gReglages.actif=lireIni(L"actif")!=L"0"; wstring t=lireIni(L"theme"); if (!t.empty()) gTheme=std::min(2,std::max(0,_wtoi(t.c_str())));
 }
 void sauver() {
     ecrireIni(L"micro",nomChoix(0)); ecrireIni(L"sortie",nomChoix(1)); ecrireIni(L"casque",nomChoix(2));
-    for (auto& c:CUR) { wchar_t t[32]; swprintf(t,32,L"%g",gReglages.*c.val); ecrireIni(c.cle,t); }
-    ecrireIni(L"robot",gReglages.robot?L"1":L"0"); ecrireIni(L"actif",gReglages.actif?L"1":L"0"); ecrireIni(L"theme",std::to_wstring(gTheme)); ecrireIni(L"voix",gId);
+    ecrireIni(L"actif",gReglages.actif?L"1":L"0"); ecrireIni(L"theme",std::to_wstring(gTheme)); ecrireIni(L"voix",gId);
 }
-bool pareille(int i) { auto& v=gVoix[i]; auto& r=gReglages; return r.actif&&v.hauteur==r.hauteur&&v.config==r.config&&v.basses==r.basses&&v.robot==r.robot; }
-void regler(int i, double v) { auto& c=CUR[i]; v=std::min(c.maxi,std::max(c.mini,std::round(v/c.pas)*c.pas)); gVerrou.prendre(); gReglages.*c.val=v; gVerrou.rendre(); }
+// Réglages enregistrés par l'utilisateur, voix par voix. Sans entrée, la voix garde ses valeurs d'origine.
+typedef std::array<double,5> Valeurs; std::map<wstring,Valeurs> gMods;
+Valeurs valeurs(int i) { auto& v=gVoix[i]; auto m=gMods.find(v.id); return m!=gMods.end()?m->second:Valeurs{v.config,v.hauteur,v.basses,v.volume,v.bruit}; }
+int choisie() { for (int i=0;i<(int)gVoix.size();i++) if (gVoix[i].id==gId) return i; return -1; }
+bool modifiee() { int i=choisie(); if (i<0) return false; auto v=valeurs(i); for (int k=0;k<5;k++) if (std::fabs(gReglages.*CUR[k].val-v[k])>1e-6) return true; return false; }
+void regler(int i, double v) { auto& c=CUR[i]; v=std::min(c.maxi,std::max(c.mini,std::round(v/c.pas)*c.pas)); gVerrou.prendre(); gReglages.*c.val=v; gReglages.actif=true; gVerrou.rendre(); }
 
-bool voixActive(int i) {
-    if (!pareille(i)) return false; if (gVoix[i].id==gId) return true;
-    for (int k=0;k<(int)gVoix.size();k++) if (pareille(k)&&(gVoix[k].id==gId||k<i)) return false;
-    return true;
-}
+bool voixActive(int i) { return gReglages.actif&&gVoix[i].id==gId; }
 // ---- voix : liste officielle (voix.json) et voix perso
 const char* VOIX_DEPART=
 #include "voix_depart.h"
@@ -219,38 +219,48 @@ std::vector<Voix> lireVoix(const char* json) {
     while ((p=t.find(L'{',p))!=wstring::npos && l.size()<9) {
         size_t f=t.find(L'}',p); if (f==wstring::npos) break; wstring o=t.substr(p,f-p+1); p=f; Voix v;
         auto n=[&](const wchar_t* k,double a,double b){ return borne(_wtof(champJson(o,k).c_str()),a,b); };
-        v.id=champJson(o,L"id"); v.nom=champJson(o,L"nom").substr(0,24); v.hauteur=n(L"hauteur",-12,12); v.config=n(L"config",0,100); v.basses=n(L"basses",0,12); v.volume=n(L"volume",-20,20);
+        v.id=champJson(o,L"id"); v.nom=champJson(o,L"nom").substr(0,24); v.hauteur=n(L"hauteur",-12,12); v.config=n(L"config",0,100); v.basses=n(L"basses",0,12); v.volume=n(L"volume",-20,20); if (!champJson(o,L"bruit").empty()) v.bruit=n(L"bruit",-60,-20);
         v.robot=champJson(o,L"robot").substr(0,4)==L"true"; wstring i=champJson(o,L"icone");
         v.icone=i==L"onde"?3:i==L"demon"?4:i==L"robot"?5:i==L"config"?(v.config<100?2:v.hauteur<0?1:0):6;
         if (!v.id.empty()&&!v.nom.empty()) l.push_back(v);
     }
     return l;
 }
-void mettreVoix(int i) { auto& v=gVoix[i]; gId=v.id; gVerrou.prendre(); auto& r=gReglages; r.hauteur=v.hauteur; r.config=v.config; r.basses=v.basses; r.volume=v.volume; r.robot=v.robot; r.actif=true; gVerrou.rendre(); }
+void mettreVoix(int i, bool allumer=true) {
+    gId=gVoix[i].id; auto v=valeurs(i); gVerrou.prendre(); for (int k=0;k<5;k++) gReglages.*CUR[k].val=v[k]; gReglages.robot=gVoix[i].robot; if (allumer) gReglages.actif=true; gVerrou.rendre();
+}
+void oublierEssai() { int i=choisie(); if (i>=0&&modifiee()) mettreVoix(i,false); }       // pas enregistré : la voix revient comme avant
+void garderMod(const wstring& id) {
+    auto m=gMods.find(id); wchar_t t[128]; if (m==gMods.end()) { WritePrivateProfileStringW(L"MaVoix",(L"mod_"+id).c_str(),0,gIni.c_str()); return; }
+    auto& v=m->second; swprintf(t,128,L"%g|%g|%g|%g|%g",v[0],v[1],v[2],v[3],v[4]); ecrireIni((L"mod_"+id).c_str(),t);
+}
+void lireMods() { for (auto& v:gVoix) if (!gMods.count(v.id)) { Valeurs m; if (swscanf(lireIni((L"mod_"+v.id).c_str()).c_str(),L"%lf|%lf|%lf|%lf|%lf",&m[0],&m[1],&m[2],&m[3],&m[4])==5) { for (int k=0;k<5;k++) m[k]=std::min(CUR[k].maxi,std::max(CUR[k].mini,m[k])); gMods[v.id]=m; } } }
+void enregistrer() { if (!modifiee()) return; Valeurs v; for (int k=0;k<5;k++) v[k]=gReglages.*CUR[k].val; gMods[gId]=v; garderMod(gId); }
+void parDefautVoix() { int i=choisie(); if (i<0) return; gMods.erase(gId); garderMod(gId); mettreVoix(i,false); }
 std::vector<Voix> persos() { std::vector<Voix> l; for (auto& v:gVoix) if (v.perso) l.push_back(v); return l; }
 void garderPersos() {
     auto l=persos(); for (int i=0;i<3;i++) { wchar_t k[16], t[128]=L""; swprintf(k,16,L"perso%d",i+1);
-        if (i<(int)l.size()) swprintf(t,128,L"%ls|%g|%g|%g|%g|%d",l[i].nom.c_str(),l[i].hauteur,l[i].config,l[i].basses,l[i].volume,(int)l[i].robot); ecrireIni(k,t); }
+        if (i<(int)l.size()) swprintf(t,128,L"%ls|%g|%g|%g|%g|%d|%g|%ls",l[i].nom.c_str(),l[i].hauteur,l[i].config,l[i].basses,l[i].volume,(int)l[i].robot,l[i].bruit,l[i].id.c_str()); ecrireIni(k,t); }
 }
-void poserVoix(std::vector<Voix> l) {          // garde la voix choisie, même si ses réglages viennent de changer
-    int a=-1; for (int i=0;i<(int)gVoix.size();i++) if (gVoix[i].id.size()&&voixActive(i)) { a=i; break; }
-    wstring id=a>=0?gVoix[a].id:L""; auto p=persos(); gVoix=l; for (auto& v:p) gVoix.push_back(v);
-    for (int i=0;i<(int)gVoix.size();i++) if (id.size()&&gVoix[i].id==id&&!voixActive(i)) mettreVoix(i);
+void poserVoix(std::vector<Voix> l) {          // nouvelle liste reçue : ce que tu as enregistré ou es en train de régler ne bouge pas
+    bool essai=modifiee(); auto p=persos(); gVoix=l; for (auto& v:p) gVoix.push_back(v);
+    lireMods(); int i=choisie(); if (i<0) mettreVoix(0,false); else if (!essai) mettreVoix(i,false);
     dimensionner();
 }
 void chargerVoix() {
     gVoix=lireVoix(VOIX_DEPART); gId=lireIni(L"voix");
     for (int i=1;i<=3;i++) { wchar_t k[16]; swprintf(k,16,L"perso%d",i); wstring t=lireIni(k); size_t b=t.find(L'|'); if (b==wstring::npos) continue;
-        Voix v; int rob=0; v.nom=t.substr(0,b); if (swscanf(t.c_str()+b+1,L"%lf|%lf|%lf|%lf|%d",&v.hauteur,&v.config,&v.basses,&v.volume,&rob)!=5) continue;
-        v.robot=rob; v.perso=true; v.icone=6; v.id=k; gVoix.push_back(v); }
+        Voix v; int rob=0; wchar_t id[16]=L""; v.nom=t.substr(0,b); if (swscanf(t.c_str()+b+1,L"%lf|%lf|%lf|%lf|%d|%lf|%15ls",&v.hauteur,&v.config,&v.basses,&v.volume,&rob,&v.bruit,id)<5) continue;
+        v.robot=rob; v.perso=true; v.icone=6; v.id=*id?id:k; gVoix.push_back(v); }
+    lireMods(); mettreVoix(std::max(0,choisie()),false);
 }
 void garderVoix() {
     auto l=persos(); if (l.size()>=3) { MessageBoxW(gWnd,L"Tu as déjà 3 voix perso. Choisis-en une et supprime-la pour faire de la place.",L"My Voice",MB_ICONINFORMATION); return; }
     int n=1; for (bool pris=true;pris;) { pris=false; for (auto& v:l) if (v.nom==L"Perso "+std::to_wstring(n)) { pris=true; n++; break; } }
-    Voix v; auto& r=gReglages; v.hauteur=r.hauteur; v.config=r.config; v.basses=r.basses; v.volume=r.volume; v.robot=r.robot; v.perso=true; v.icone=6; v.nom=L"Perso "+std::to_wstring(n); v.id=L"perso"+std::to_wstring(n);
+    Voix v; auto& r=gReglages; v.hauteur=r.hauteur; v.config=r.config; v.basses=r.basses; v.volume=r.volume; v.robot=r.robot; v.bruit=r.bruit; v.perso=true; v.icone=6; v.nom=L"Perso "+std::to_wstring(n); v.id=L"perso"+std::to_wstring(n);
     gId=v.id; gVoix.push_back(v); garderPersos(); dimensionner(); gPage=0;
 }
-int persoActive() { if (gReglages.actif) for (int i=0;i<(int)gVoix.size();i++) if (gVoix[i].perso&&voixActive(i)) return i; return -1; }
+int persoActive() { int i=choisie(); return i>=0&&gVoix[i].perso?i:-1; }
 
 // ---- mises à jour : un fil à part regarde GitHub toutes les minutes
 const UINT WM_VOIX=WM_APP+1, WM_MAJ=WM_APP+2; bool gMajPrete=false; HANDLE gMutex=0; ULONGLONG gDebut=0;
@@ -337,7 +347,7 @@ void placer() {
     } else {
         z(Z_SORTIE,24,108,412,42); z(Z_CASQUE,24,182,412,42);
         for (int i=0;i<5;i++) z(Z_CUR+i,24,244+i*61,412,50);
-        z(Z_ACTIF,24,562,412,36); z(Z_GARDER,24,614,persoActive()>=0?202:412,42); if (persoActive()>=0) z(Z_EFFACER,234,614,202,42);
+        z(Z_ACTIF,24,562,412,36); z(Z_GARDER,24,602,202,38); z(Z_DEFAUT,234,602,202,38); z(Z_NOUVELLE,24,646,persoActive()>=0?202:412,34); if (persoActive()>=0) z(Z_EFFACER,234,646,202,34);
     }
 }
 int sous(float x, float y) { for (auto& z:gZones) if (z.r.Contains(x,y)) return z.id; return 0; }
@@ -448,7 +458,7 @@ void animer(Graphics& g) {
 void dessiner(Graphics& g) {
     auto& t=T(); placer();
     for (int k=0;k<4;k++) { const float h[4]={8,18,12,5}; GraphicsPath p; arrondi(p,Rf(22+k*6.f,24-h[k]/2,3.8f,h[k]),3.8f); SolidBrush b(gTheme==2?t.lueur:t.accent); g.FillPath(&b,&p); }
-    ecrire(g,L"My Voice",Rf(54,8,145,32),17,t.texte,true);
+    int ch=choisie(); ecrire(g,gPage&&ch>=0?gVoix[ch].nom:L"My Voice",Rf(54,8,gMajPrete?145:280,32),17,t.texte,true);
     auto rond=[&](int id){ Rf r=zone(id); if (!r.Width) r=Rf(id==Z_FERMER?418:id==Z_REDUIRE?384:340,9,30,30); boite(g,r,16,alpha(id==Z_FERMER?hx(0xD62B3F):t.survol,gChaud[id]),Color(0,0,0,0)); return PointF(r.X+15,r.Y+15); };
     auto plat=[&](int id,const wchar_t* s,bool vif){ Rf r=zone(id); if (!r.Width) return; boite(g,r,16,vif?mel(t.accent,hx(0xFFFFFF),gChaud[id]*.15f):mel(t.carte,t.survol,gChaud[id]),vif?Color(0,0,0,0):t.bord); ecrire(g,s,r,13,vif?t.surAccent:t.texte,vif,1); };
     plat(Z_MAJ,L"Mettre à jour",true);
@@ -491,7 +501,7 @@ void dessiner(Graphics& g) {
             float h=gTire==i?1:gChaud[Z_CUR+i]; halo(g,x,y,22,t.lueur,.5f*h); SolidBrush b(gTheme==1?t.accent:hx(0xFFFFFF)); g.FillEllipse(&b,x-8,y-8,16.f,16.f);
         }
         interrupteur(g,Z_ACTIF,L"Effet activé (coupe pour ta vraie voix)",gReglages.actif);
-        plat(Z_GARDER,L"Enregistrer cette voix",false); plat(Z_EFFACER,L"Supprimer cette voix",false);
+        bool m=modifiee(); plat(Z_GARDER,m?L"Enregistrer":L"Enregistré",m); plat(Z_DEFAUT,L"Remettre par défaut",false); plat(Z_NOUVELLE,L"Créer une nouvelle voix",false); plat(Z_EFFACER,L"Supprimer cette voix",false);
     }
     if (gListe) {
         Rf c=champListe(gListe); int k=gListe-Z_MICRO, n=(int)table(k).size(), v=std::min(n,VUS); Rf r(c.X,c.Y+c.Height+6,c.Width,v*38+10.f);
@@ -546,13 +556,15 @@ void prendre(int id) {
     switch (id) {
     case Z_FERMER: PostMessageW(gWnd,WM_CLOSE,0,0); break;
     case Z_REDUIRE: ShowWindow(gWnd,SW_MINIMIZE); break;
-    case Z_REGLAGES: gPage=!gPage; break;
+    case Z_REGLAGES: if (gPage) oublierEssai(); gPage=!gPage; break;
     case Z_START: if (gMarche) arreter(); else demarrer(); break;
     case Z_MICRO: case Z_SORTIE: case Z_CASQUE: ouvrirListe(id); break;
     case Z_ECOUTE: gEcoutes=!gEcoutes; if (gMarche) demarrer(); break;
     case Z_MAJ: appliquerMaj(); break;
-    case Z_GARDER: garderVoix(); break;
-    case Z_EFFACER: { int i=persoActive(); if (i>=0) { gVoix.erase(gVoix.begin()+i); garderPersos(); mettreVoix(0); dimensionner(); } break; }
+    case Z_GARDER: enregistrer(); break;
+    case Z_DEFAUT: parDefautVoix(); break;
+    case Z_NOUVELLE: garderVoix(); break;
+    case Z_EFFACER: { int i=persoActive(); if (i>=0) { gMods.erase(gId); garderMod(gId); gVoix.erase(gVoix.begin()+i); garderPersos(); mettreVoix(0); dimensionner(); } break; }
     case Z_NORMAL: gVerrou.prendre(); gReglages.actif=false; gVerrou.rendre(); break;
     case Z_ACTIF: gVerrou.prendre(); gReglages.actif=!gReglages.actif; gVerrou.rendre(); break;
     }
@@ -566,7 +578,7 @@ bool touche(WPARAM k) {
         else if (k==VK_DOWN||k==VK_UP) { i=std::min(n-1,std::max(0,i+(k==VK_DOWN?1:-1))); gSurvol=Z_ITEM+i; gDefile=std::min(std::max(gDefile,i-VUS+1),i); }
         return true;
     }
-    if (k==VK_ESCAPE&&gPage) { gPage=0; return true; }
+    if (k==VK_ESCAPE&&gPage) { oublierEssai(); gPage=0; return true; }
     if (k==VK_TAB) {
         placer(); int n=(int)gZones.size(), i=-1; for (int j=0;j<n;j++) if (gZones[j].id==gFocus) i=j;
         bool av=GetKeyState(VK_SHIFT)>=0; if (i<0) i=av?2:0; i=(i+(av?1:n-1))%n; gFocus=gZones[i].id; return true;
