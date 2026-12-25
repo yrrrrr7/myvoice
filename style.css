@@ -7,7 +7,7 @@ body{margin:0;min-height:100vh;color:var(--texte);background:linear-gradient(var
 main{position:relative;max-width:460px;margin:auto;padding:16px 24px 28px}
 header{display:flex;align-items:center;gap:10px;height:32px}
 h1{font-size:17px;font-weight:600;margin:0;flex:1}
-.logo{width:26px;height:20px;fill:none;stroke:rgb(var(--lueur));stroke-width:3.6;stroke-linecap:round}
+.logo{width:26px;height:20px;fill:none;stroke:rgb(var(--lueur));stroke-width:3.2;stroke-linecap:round}
 button,select,input,summary{font:inherit;color:inherit}
 button,select,summary,input[type=checkbox]{cursor:pointer}
 :focus-visible{outline:2px solid var(--texte);outline-offset:3px}

@@ -1,3 +1,5 @@
+<img src="logo.svg" width="112" alt="Logo de My Voice">
+
 # My Voice
 
 Modificateur de voix pour micro.

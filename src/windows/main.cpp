@@ -581,7 +581,7 @@ void animer(Graphics& g) {
 }
 void dessiner(Graphics& g) {
     auto& t=T(); placer();
-    for (int k=0;k<4;k++) { const float h[4]={8,18,12,5}; GraphicsPath p; arrondi(p,Rf(22+k*6.f,24-h[k]/2,3.8f,h[k]),3.8f); SolidBrush b(gTheme==2?t.lueur:t.accent); g.FillPath(&b,&p); }
+    { const float a[5]={-9.5f,-6,-2,-6,-9.5f}, h[5]={19,8,8.5f,8,19}; for (int k=0;k<5;k++) { GraphicsPath p; arrondi(p,Rf(22+k*5.4f,24+a[k],3.4f,h[k]),3.4f); SolidBrush b(gTheme==2?t.lueur:t.texte); g.FillPath(&b,&p); } }      // le M du logo
     int ch=choisie(); ecrire(g,gPage==2?L"On ne t'entend pas ?":gPage&&ch>=0?gVoix[ch].nom:L"My Voice",Rf(54,8,gMajPrete?145:280,32),17,t.texte,true);
     auto rond=[&](int id){ Rf r=zone(id); if (!r.Width) r=Rf(id==Z_FERMER?418:id==Z_REDUIRE?384:340,9,30,30); boite(g,r,16,alpha(id==Z_FERMER?hx(0xD62B3F):t.survol,gChaud[id]),Color(0,0,0,0)); return PointF(r.X+15,r.Y+15); };
     auto plat=[&](int id,const wchar_t* s,bool vif){ Rf r=zone(id); if (!r.Width) return; boite(g,r,16,vif?mel(t.accent,hx(0xFFFFFF),gChaud[id]*.15f):mel(t.carte,t.survol,gChaud[id]),vif?Color(0,0,0,0):t.bord); ecrire(g,s,r,13,vif?t.surAccent:t.texte,vif,1); };
@@ -851,7 +851,8 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int montrer) {
     gWnd=CreateWindowExW(WS_EX_APPWINDOW,L"MyVoice",L"My Voice",WS_POPUP|WS_SYSMENU|WS_MINIMIZEBOX,(z.left+z.right-l)/2,(z.top+z.bottom-h)/2,l,h,0,0,hi,0);
     DWORD coins=2; DwmSetWindowAttribute(gWnd,33,&coins,sizeof coins);      // coins arrondis (Windows 11)
     ma_backend b=ma_backend_wasapi; gCtxOk=ma_context_init(&b,1,nullptr,&gCtx)==MA_SUCCESS;
-    charger(); gAvant=GetTickCount(); gAuto=lireAuto(); gAuDemarrage=wcsstr(GetCommandLineW(),L"/demarrage")!=0; rendre(); gBarre=RegisterWindowMessageW(L"TaskbarCreated"); poserIcone(); if (!gAuDemarrage) ShowWindow(gWnd,montrer); SetTimer(gWnd,1,33,0);
+    charger(); gAvant=GetTickCount(); gAuto=lireAuto(); gAuDemarrage=wcsstr(GetCommandLineW(),L"/demarrage")!=0; rendre(); gBarre=RegisterWindowMessageW(L"TaskbarCreated"); if (lireIni(L"icone")!=L"16") { ecrireIni(L"icone",L"16"); SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,0,0); }      // nouveau logo : Windows rafraîchit celui du bureau
+    poserIcone(); if (!gAuDemarrage) ShowWindow(gWnd,montrer); SetTimer(gWnd,1,33,0);
     gDebut=GetTickCount64(); if (gAuDemarrage) attendreMicro(); else if (wcsstr(GetCommandLineW(),L"/marche")) demarrer(); CloseHandle(CreateThread(0,0,filMaj,0,0,0));
     MSG m; while (GetMessageW(&m,0,0,0)>0) { TranslateMessage(&m); DispatchMessageW(&m); }
     GdiplusShutdown(gt); return 0;
