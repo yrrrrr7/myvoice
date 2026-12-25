@@ -130,7 +130,7 @@ Color hx(unsigned v, int a=255) { return Color(a,v>>16&255,v>>8&255,v&255); }
 const Theme THEMES[3]={      // accent2 : bas des dégradés ; amb1, amb2 : lumières d'ambiance du fond
  {L"Sombre",hx(0x18181A),hx(0x080809),hx(0x1F1F22),hx(0x2C2C30),hx(0x3A3A3F),hx(0xF5F5F6),hx(0xA6A6AD),hx(0xF1F1F3),hx(0x121214),hx(0xE2E2E6),hx(0xB4B4BB),hx(0x6E6E76),hx(0x55555C)},
  {L"Clair",hx(0xFFFFFF),hx(0xECECEF),hx(0xFFFFFF),hx(0xF3F3F5),hx(0xDADADF),hx(0x18181B),hx(0x5E5E67),hx(0x2E2E33),hx(0xFFFFFF),hx(0x8E8E98),hx(0x0C0C0E),hx(0xD3D3DA),hx(0xC9C9D1)},
- {L"Noël",hx(0x17503D),hx(0x08231B),hx(0x1B4A3A),hx(0x256150),hx(0x35705C),hx(0xFFF8EA),hx(0xB5D0C2),hx(0xD62B3F),hx(0xFFFFFF),hx(0xFFC857),hx(0xB92236),hx(0xFFC857),hx(0xFFC857)}};
+ {L"Noël",hx(0x0A1A38),hx(0x1D4470),hx(0x154A38),hx(0x1E6049),hx(0x2F7A5E),hx(0xFFFBF2),hx(0xC9DCEB),hx(0xD9273A),hx(0xFFFFFF),hx(0xFFC857),hx(0xAE1828),hx(0xFFC857),hx(0xFFC857)}};
 struct Voix { wstring id, nom; double hauteur=0, config=0, basses=0, volume=0, bruit=-50, clean=0; bool robot=false; int icone=0; bool perso=false; };
 std::vector<Voix> gVoix;
 wstring gId;     // dernière voix choisie, pour départager deux voix identiques
@@ -456,27 +456,90 @@ void interrupteur(Graphics& g, int id, const wchar_t* t, bool on) {
 }
 void ombre(Graphics& g, Rf r, float d) { if (gTheme!=1) return; for (int k=4;k>0;k--) { Rf o=r; o.Offset(0,3); o.Inflate(k*1.5f,k*1.5f); boite(g,o,d+k*3.f,Color(9,20,20,28),Color(0,0,0,0)); } }
 void plein(Graphics& g, Rf r, float d) { GraphicsPath p; arrondi(p,r,d); LinearGradientBrush b(PointF(0,r.Y-1),PointF(0,r.GetBottom()+1),T().accent,T().accent2); g.FillPath(&b,&p); Pen n(mel(T().accent,hx(0xFFFFFF),.28f),1); g.DrawPath(&n,&p); }
+void neigeSur(Graphics& g, Rf r, int graine);
 void champ(Graphics& g, int id, const wchar_t* titre) {
     Rf r=champListe(id); int k=id-Z_MICRO;
     ecrire(g,titre,Rf(r.X+2,r.Y-22,300,18),13,T().doux);
     ombre(g,r,16); boite(g,r,16,mel(T().carte,T().survol,gChaud[id]),gListe==id?T().accent:T().bord);
-    wstring n=nomChoix(k); ecrire(g,n.empty()?L"Aucun appareil trouvé":n,Rf(r.X+16+(id==Z_MICRO?54:0),r.Y,r.Width-56-(id==Z_MICRO?54:0),r.Height),14.5f,T().texte);
+    if (id==Z_MICRO) neigeSur(g,r,3); wstring n=nomChoix(k); ecrire(g,n.empty()?L"Aucun appareil trouvé":n,Rf(r.X+16+(id==Z_MICRO?54:0),r.Y,r.Width-56-(id==Z_MICRO?54:0),r.Height),14.5f,T().texte);
     if (id==Z_MICRO) ecrire(g,L"Micro",Rf(r.X+16,r.Y,50,r.Height),14.5f,T().doux);
     float x=r.GetRight()-22, y=r.Y+21; trait(g,T().doux,2,{{x-5,y-2},{x,y+3},{x+5,y-2}});
+}
+// ---- Noël : sapins, cadeaux, bonhomme de neige, traîneau et Père Noël
+void rond(Graphics& g, Color c, float x, float y, float rx, float ry) { SolidBrush b(c); g.FillEllipse(&b,x-rx,y-ry,2*rx,2*ry); }
+void sapinLoin(Graphics& g, float x, float y, float h) { SolidBrush b(hx(0x1B3A60)); for (int k=0;k<3;k++) { float l=h*(.16f+.08f*k), t=y-h+k*h*.26f; PointF p[3]={{x,t},{x-l,t+h*.48f},{x+l,t+h*.48f}}; g.FillPolygon(&b,p,3); } }
+void sapin(Graphics& g, float x, float y, float h, bool lampes) {
+    SolidBrush tronc(hx(0x4A2E1E)); g.FillRectangle(&tronc,x-h*.05f,y-h*.1f,h*.1f,h*.12f);
+    for (int k=2;k>=0;k--) {      // trois étages, chacun avec sa neige
+        float l=h*(.19f+.1f*k), t=y-h+k*h*.25f, b=t+h*.42f; Color c=mel(hx(0x1F7A50),hx(0x0F4D36),k*.3f);
+        GraphicsPath p; p.AddBezier(x,t,x-l*.25f,t+h*.2f,x-l*.6f,b-h*.06f,x-l,b); p.AddBezier(x-l,b,x-l*.5f,b+h*.05f,x+l*.5f,b+h*.05f,x+l,b); p.AddBezier(x+l,b,x+l*.6f,b-h*.06f,x+l*.25f,t+h*.2f,x,t); SolidBrush s(c); g.FillPath(&s,&p);
+        GraphicsPath n; float m=t+h*.17f; n.AddBezier(x,t-1,x-l*.18f,t+h*.1f,x-l*.35f,m-h*.02f,x-l*.52f,m+h*.05f); n.AddBezier(x-l*.52f,m+h*.05f,x-l*.2f,m+h*.01f,x-l*.12f,m+h*.09f,x,m+h*.02f); n.AddBezier(x,m+h*.02f,x+l*.12f,m+h*.09f,x+l*.2f,m+h*.01f,x+l*.52f,m+h*.05f); n.AddBezier(x+l*.52f,m+h*.05f,x+l*.35f,m-h*.02f,x+l*.18f,t+h*.1f,x,t-1); SolidBrush w(hx(0xF4F9FF,240)); g.FillPath(&w,&n);
+    }
+    if (!lampes) return;
+    const unsigned C[4]={0xFF4D5E,0xFFC857,0x6FD3FF,0xFFF3D6}; const float q[7][2]={{-.12f,.36f},{.13f,.40f},{-.02f,.52f},{-.2f,.62f},{.2f,.66f},{.02f,.76f},{-.24f,.86f}};
+    for (int k=0;k<7;k++) { float lx=x+q[k][0]*h, ly=y-h+q[k][1]*h; halo(g,lx,ly,h*.075f,hx(C[k%4]),.7f); rond(g,hx(C[k%4]),lx,ly,h*.024f,h*.024f); }
+    PointF e[10]; for (int k=0;k<10;k++) { float a=k*(float)PI/5, d=(k%2?.035f:.085f)*h; e[k]=PointF(x+d*std::sin(a),y-h-d*.4f-d*std::cos(a)); } halo(g,x,y-h,h*.2f,hx(0xFFD76A),.6f); SolidBrush o(hx(0xFFD76A)); g.FillPolygon(&o,e,10);
+}
+void cadeau(Graphics& g, float x, float y, float c, unsigned boiteC, unsigned ruban) {
+    SolidBrush b(hx(boiteC)), r(hx(ruban)); g.FillRectangle(&b,x,y-c,c,c); SolidBrush o(hx(0,40)); g.FillRectangle(&o,x,y-c*.8f,c,1.5f); g.FillRectangle(&r,x+c*.4f,y-c,c*.2f,c); g.FillRectangle(&r,x-1,y-c-1,c+2,c*.2f);
+    Pen n(hx(ruban),c*.11f); g.DrawEllipse(&n,x+c*.18f,y-c*1.34f,c*.3f,c*.26f); g.DrawEllipse(&n,x+c*.52f,y-c*1.34f,c*.3f,c*.26f);
+}
+void bonhomme(Graphics& g, float x, float y, float h) {
+    rond(g,hx(0xD5E3F0),x+1,y-h*.24f,h*.27f,h*.25f); rond(g,hx(0xFAFCFF),x-1,y-h*.25f,h*.26f,h*.25f); rond(g,hx(0xFAFCFF),x,y-h*.62f,h*.18f,h*.18f);
+    Pen e(hx(0xD9273A),h*.07f); g.DrawLine(&e,x-h*.14f,y-h*.47f,x+h*.14f,y-h*.47f); g.DrawLine(&e,x+h*.09f,y-h*.47f,x+h*.12f,y-h*.3f);
+    Color n=hx(0x1A1F2B); rond(g,n,x-h*.06f,y-h*.66f,h*.022f,h*.022f); rond(g,n,x+h*.06f,y-h*.66f,h*.022f,h*.022f); PointF c[3]={{x,y-h*.62f},{x+h*.17f,y-h*.58f},{x,y-h*.57f}}; SolidBrush o(hx(0xFF8A2B)); g.FillPolygon(&o,c,3);
+    SolidBrush k(n); g.FillRectangle(&k,x-h*.18f,y-h*.79f,h*.36f,h*.04f); g.FillRectangle(&k,x-h*.11f,y-h,h*.22f,h*.22f); SolidBrush q(hx(0xD9273A)); g.FillRectangle(&q,x-h*.11f,y-h*.84f,h*.22f,h*.045f);
+}
+void decorNoel(Graphics& g) {
+    for (int k=0;k<60;k++) { float a=(k*37%100)/100.f; halo(g,(float)(k*97%LARG),(float)((k*151+30)%(gPage?HAUT:235)),1.4f+a*1.7f,hx(0xFFFFFF),.25f+.5f*a); }
+    auto sol=[&](float y0, float creux, Color haut, Color bas){ PointF p[7]={{-5,y0+4},{70,y0-creux},{130,y0+2},{230,y0+creux},{330,y0+2},{390,y0-creux},{465,y0+4}}; GraphicsPath q; q.AddBeziers(p,7); q.AddLine(PointF(465,y0),PointF(465,HAUT+5.f)); q.AddLine(PointF(465,HAUT+5.f),PointF(-5,HAUT+5.f)); q.CloseFigure(); LinearGradientBrush b(PointF(0,y0-creux-2),PointF(0,HAUT+6.f),haut,bas); g.FillPath(&b,&q); };
+    if (gPage==0) {
+        halo(g,398,112,90,hx(0xFFF1C9),.45f); rond(g,hx(0xFFF6DC),398,112,21,21); rond(g,hx(0xEFE0B8),391,107,4.5f,4); rond(g,hx(0xEFE0B8),404,117,3.5f,3); rond(g,hx(0xEFE0B8),402,102,2.5f,2.2f);
+        for (int k=0;k<9;k++) sapinLoin(g,k*58-6.f,232.f+(k%2)*4,34.f+(k*7%5)*5);
+        sol(236,9,hx(0x33608C),hx(0x122C4E)); sapin(g,42,246,112,true); sapin(g,96,240,64,false); sapin(g,424,246,96,true); sapin(g,374,240,58,false);
+        cadeau(g,62,250,17,0xD9273A,0xFFD76A); cadeau(g,81,252,13,0x2F9E6E,0xFFFFFF); bonhomme(g,350,250,46);
+    } else { float b=(float)HAUT; sol(b-44,8,hx(0x4B7BA8),hx(0x1D4470)); if (gPage==2||gBas>0) { sapin(g,40,b-12,gPage==1?66:92,true); sapin(g,88,b-10,gPage==1?42:56,false); sapin(g,424,b-12,gPage==1?60:84,true); } cadeau(g,366,b-8,17,0xD9273A,0xFFD76A); cadeau(g,386,b-6,13,0x2F9E6E,0xFFFFFF); }
+}
+void neigeSur(Graphics& g, Rf r, int graine) {      // un peu de neige posée en haut des cartes
+    if (gTheme!=2) return; GraphicsPath p; float x=r.X+7, f=r.GetRight()-7, y=r.Y; std::vector<PointF> v; v.push_back(PointF(f,y+1)); int n=std::max(4,(int)((f-x)/17)); float pas=(f-x)/n;
+    for (int k=0;k<n;k++) { float a=f-k*pas, b=a-pas, h=2.5f+((graine*31+k*47)%10)*.55f; v.push_back(PointF(a-1,y+h+2)); v.push_back(PointF(b+1,y+h+2)); v.push_back(PointF(b,y+1.2f)); }
+    p.AddBeziers(v.data(),(INT)v.size()); p.AddBezier(x,y+1.2f,x+2,y-4.5f,f-2,y-4.5f,f,y+1); p.CloseFigure(); SolidBrush b(hx(0xF7FBFF)); g.FillPath(&b,&p);
+}
+void traineau(Graphics& g) {
+    float c=std::fmod(gT,17.f)/9.f; if (c>1||!gAnime) return; float x=-130+c*720, y=116-18*std::sin(c*(float)PI)+3*std::sin(gT*3); Color o=hx(0xFFE2A0); Pen n(o,1.6f); n.SetStartCap(LineCapRound); n.SetEndCap(LineCapRound); SolidBrush b(o);
+    for (int k=0;k<10;k++) halo(g,x-8-k*9,y+6+4*std::sin(k*1.7f+gT*4),5-k*.35f,hx(0xFFE9A8),.7f-k*.065f);
+    PointF t[7]={{x,y-5},{x+2,y+6},{x+6,y+8},{x+14,y+8},{x+24,y+8},{x+27,y+4},{x+27,y-3}}; GraphicsPath q; q.AddBeziers(t,7); q.AddLine(PointF(x+27,y-3),PointF(x+18,y+1)); q.AddLine(PointF(x+18,y+1),PointF(x+8,y)); q.CloseFigure(); g.FillPath(&b,&q);
+    g.DrawBezier(&n,x-2,y+12,x+10,y+13,x+24,y+13,x+31,y+7); g.DrawLine(&n,x+7,y+8,x+7,y+12); g.DrawLine(&n,x+20,y+8,x+20,y+12); rond(g,o,x+13,y-4,5,6); rond(g,o,x+14,y-12,3.4f,3.4f); PointF h[3]={{x+10,y-13},{x+18,y-13},{x+9,y-20}}; g.FillPolygon(&b,h,3); rond(g,o,x+3,y-5,4.5f,6);
+    for (int k=0;k<3;k++) { float rx=x+44+k*20, ry=y+2*std::sin(gT*9+k*2), a=3*std::sin(gT*14+k); g.DrawLine(&n,x+27,y+1,rx,ry); rond(g,o,rx+4,ry,6.5f,3); g.DrawLine(&n,rx+9,ry-1,rx+12,ry-6); rond(g,o,rx+13.5f,ry-7,2.8f,1.9f); g.DrawLine(&n,rx+12,ry-8,rx+10,ry-13); g.DrawLine(&n,rx+11,ry-11,rx+14,ry-13); g.DrawLine(&n,rx,ry+2,rx-2-a,ry+8); g.DrawLine(&n,rx+8,ry+2,rx+10+a,ry+8); if (k==2) { halo(g,rx+16.5f,ry-6.5f,5,hx(0xFF3040),.9f); rond(g,hx(0xFF4050),rx+16.5f,ry-6.5f,1.5f,1.5f); } }
+}
+void pereNoel(Graphics& g, float cx, float cy, float on, float niv, float survol) {
+    auto X=[&](float v){ return cx+v*1.06f*(1+.03f*survol); }; auto Y=[&](float v){ return cy+4+v*1.06f*(1+.03f*survol); }; const float k=1.06f*(1+.03f*survol);
+    auto e=[&](Color c, float x, float y, float rx, float ry){ rond(g,c,X(x),Y(y),rx*k,ry*k); }; Color blanc=hx(0xFFFFFF), ombreB=hx(0xD3DEEA), peau=hx(0xF8CDAB);
+    const float barbe[9][3]={{-33,8,13},{33,8,13},{-34,24,15},{34,24,15},{-24,40,16},{24,40,16},{-9,50,15},{9,50,15},{0,38,22}};
+    for (auto& b:barbe) e(ombreB,b[0],b[1]+2.5f,b[2],b[2]); for (auto& b:barbe) e(blanc,b[0],b[1],b[2],b[2]);
+    e(peau,0,3,29,27); e(hx(0xF08A78,150),-18,12,6.5f,5); e(hx(0xF08A78,150),18,12,6.5f,5);
+    Pen t(hx(0x2A1C18),2.6f*k); t.SetStartCap(LineCapRound); t.SetEndCap(LineCapRound); bool cligne=std::fmod(gT,4.6f)<.13f;
+    if (on<.5f) { g.DrawArc(&t,X(-16),Y(-6),10*k,8*k,15,150); g.DrawArc(&t,X(6),Y(-6),10*k,8*k,15,150); }      // il dort
+    else if (cligne) { g.DrawLine(&t,X(-15),Y(0),X(-7),Y(0)); g.DrawLine(&t,X(7),Y(0),X(15),Y(0)); }
+    else for (float q:{-11.f,11.f}) { e(hx(0x2A1C18),q,-1,3.9f,4.9f); e(blanc,q+1.3f,-2.8f,1.4f,1.6f); }
+    Pen s(blanc,4.4f*k); s.SetStartCap(LineCapRound); s.SetEndCap(LineCapRound); float h=on*(2+3*niv); g.DrawArc(&s,X(-19),Y(-13-h),15*k,9*k,200,140); g.DrawArc(&s,X(4),Y(-13-h),15*k,9*k,200,140);
+    float ouv=on>.5f?3.f+std::min(1.f,niv*1.5f)*10:2.2f; e(hx(0x7E1420),0,26+ouv*.35f,7.5f,ouv); if (ouv>6) e(hx(0xF07A80),0,28+ouv*.65f,4.6f,ouv*.35f);
+    for (int c=-1;c<=1;c+=2) { PointF m[7]={{X(0),Y(15)},{X(c*7.f),Y(12)},{X(c*20.f),Y(12)},{X(c*28.f),Y(20)},{X(c*20.f),Y(26)},{X(c*7.f),Y(26)},{X(0),Y(19)}}; GraphicsPath p; p.AddBeziers(m,7); p.CloseFigure(); SolidBrush b(hx(0xF1F5FA)); g.FillPath(&b,&p); Pen o(hx(0xC4D1DF),1); g.DrawPath(&o,&p); }
+    e(hx(0xE9967A),0,11,6.6f,5.6f); e(hx(0xFFD9C4),-2,9,2,1.5f);
+    float b=on*(3*std::sin(gT*3)+5*niv); PointF c[10]={{X(-33),Y(-14)},{X(-33),Y(-44)},{X(-14),Y(-62)},{X(10),Y(-59)},{X(34),Y(-56)},{X(48),Y(-40)},{X(52),Y(-20+b)},{X(43),Y(-31+b*.5f)},{X(34),Y(-30)},{X(33),Y(-14)}};
+    GraphicsPath p; p.AddBeziers(c,10); p.CloseFigure(); Color r1=mel(hx(0xB5303D),hx(0xF0344A),on), r2=mel(hx(0x7C1622),hx(0xB51526),on); LinearGradientBrush br(PointF(0,Y(-63)),PointF(0,Y(-12)),r1,r2); g.FillPath(&br,&p);
+    Pen pli(hx(0x5E0A14,90),1.8f*k); pli.SetStartCap(LineCapRound); pli.SetEndCap(LineCapRound); g.DrawBezier(&pli,X(20),Y(-20),X(24),Y(-34),X(30),Y(-40),X(40),Y(-40)); g.DrawBezier(&pli,X(-14),Y(-22),X(-12),Y(-38),X(-4),Y(-46),X(6),Y(-48));
+    for (int i=0;i<9;i++) e(ombreB,-34+i*8.5f,-13.5f+(i%2),7.5f,7.5f); for (int i=0;i<9;i++) e(blanc,-34+i*8.5f,-16+(i%2)-std::cos((i-4)*.4f)*2,7.5f,7.5f);
+    e(ombreB,53,-13+b,9.5f,9.5f); e(blanc,52,-15+b,9,9);
+    if (on<.5f) for (int i=0;i<3;i++) { float a=gAnime?std::fmod(gT*.35f+i*.33f,1.f):.3f+i*.25f; ecrire(g,L"z",Rf(X(50+a*16+3*std::sin(a*9)),Y(-38-a*34),20,20),10+a*8,alpha(hx(0xFFFFFF),(1-a)*1.2f*(1-on)),true); }
 }
 void peindreFond() {
     int W=S(LARG), H=S(HAUT); gCible=gFondPix; Color h=T().haut, b=T().bas;
     for (int j=0;j<H;j++) for (int i=0;i<W;i++) { int t=trame(i,j), k=j*256/H; auto f=[&](int x,int y){ return (x*256+(y-x)*k+t)>>8; }; gFondPix[j*W+i]=0xFF000000|f(h.GetR(),b.GetR())<<16|f(h.GetG(),b.GetG())<<8|f(h.GetB(),b.GetB()); }
     Bitmap bm(W,H,W*4,PixelFormat32bppPARGB,(BYTE*)gFondPix); Graphics g(&bm); g.ScaleTransform(gDpi/96.f,gDpi/96.f); g.SetSmoothingMode(SmoothingModeAntiAlias);
-    if (gTheme==2) halo(g,230,156,300,T().lueur,.10f);
-    else { halo(g,30,60,360,T().amb1,gTheme==1?.42f:.30f); halo(g,450,(float)HAUT-90,380,T().amb2,gTheme==1?.40f:.20f); if (gTheme==0) for (int k=0;k<46;k++) { float a=(k*37%100)/100.f; halo(g,(float)(k*97%LARG),(float)((k*151+40)%HAUT),1.6f+a*1.6f,hx(0xFFFFFF),.10f+.30f*a); } }
-    if (gTheme==2) {              // collines enneigées et sapins, tout en bas
-        auto sapin=[&](float x,float y,float h,Color c){ SolidBrush s(c); for (int k=0;k<3;k++) { float w=h*(.20f+.10f*k), t=y-h+k*h*.24f; PointF p[3]={{x,t},{x-w,t+h*.44f},{x+w,t+h*.44f}}; g.FillPolygon(&s,p,3); } };
-        sapin(18,704+gBas,74,hx(0x0F3A2C)); sapin(52,710+gBas,50,hx(0x0F3A2C)); sapin(408,710+gBas,54,hx(0x0F3A2C)); sapin(440,704+gBas,82,hx(0x0F3A2C));
-        SolidBrush n(hx(0xFFFFFF,20)); PointF p[7]={{-5,720.f+gBas},{90,690.f+gBas},{150,704.f+gBas},{230,716.f+gBas},{310,728.f+gBas},{380,694.f+gBas},{465,710.f+gBas}};
-        GraphicsPath q; q.AddBeziers(p,7); q.AddLine(465,710+gBas,465,745+gBas); q.AddLine(465,745+gBas,-5,745+gBas); q.CloseFigure(); g.FillPath(&n,&q);
-    }
-    gFondTheme=gTheme;
+    if (gTheme!=2) { halo(g,30,60,360,T().amb1,gTheme==1?.42f:.30f); halo(g,450,(float)HAUT-90,380,T().amb2,gTheme==1?.40f:.20f); if (gTheme==0) for (int k=0;k<46;k++) { float a=(k*37%100)/100.f; halo(g,(float)(k*97%LARG),(float)((k*151+40)%HAUT),1.6f+a*1.6f,hx(0xFFFFFF),.10f+.30f*a); } }
+    if (gTheme==2) decorNoel(g);
+    gFondTheme=gTheme*3+gPage;
 }
 void guirlande(Graphics& g) {
     const unsigned C[4]={0xFF4D5E,0xFFC857,0x6FD3FF,0xFFF3D6}; Pen f(hx(0x06170F),1.6f); int n=0;
@@ -499,20 +562,16 @@ void boutonMarche(Graphics& g) {
         Pen p(mel(T().bord,T().lueur,on*(.45f+.55f*std::min(1.f,niv*1.6f))),2.6f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
         g.DrawLine(&p,x+std::cos(a)*70,y+std::sin(a)*70,x+std::cos(a)*(70+l),y+std::sin(a)*(70+l));
     }
+    if (gTheme==2) { pereNoel(g,x,y,on,niv,h); return; }
     float r=58; Color c1=mel(mel(T().carte,T().survol,h),T().accent,on), c2=mel(T().carte,T().accent2,on);
     LinearGradientBrush b(PointF(0,y-r-1),PointF(0,y+r+1),mel(c1,hx(0xFFFFFF),gTheme==1&&on<.5f?0:.12f),c2); g.FillEllipse(&b,x-r,y-r,2*r,2*r);
     Pen p(mel(T().accent,T().lueur,on),2); g.DrawEllipse(&p,x-r,y-r,2*r,2*r);
     Color ic=mel(gTheme==1?T().accent:T().texte,T().surAccent,on); Pen k(ic,5); k.SetStartCap(LineCapRound); k.SetEndCap(LineCapRound);
     g.DrawArc(&k,x-19,y-17,38.f,38.f,-52,284); g.DrawLine(&k,x,y-24,x,y-3);
-    if (gTheme==2) {              // un peu de neige posée sur le bouton
-        GraphicsPath q; q.AddArc(x-r-1,y-r-2,2*r+2,2*r+2,218,104); float yb=y-35;
-        PointF v[10]={{x+45.7f,yb},{x+40,yb+9},{x+32,yb+4},{x+27,yb-5},{x+18,yb+8},{x+8,yb-1},{x-4,yb-9},{x-20,yb+13},{x-34,yb-2},{x-45.7f,yb}};
-        q.AddBeziers(v,10); q.CloseFigure(); SolidBrush n(hx(0xFFFFFF,242)); g.FillPath(&n,&q);
-    }
 }
 void animer(Graphics& g) {
     if (gTheme==2) {
-        SolidBrush b(hx(0xFFFFFF,120)); for (auto& f:gNeige) g.FillEllipse(&b,f.x+6*std::sin(f.p+f.y*.02f),f.y,f.r*2,f.r*2);
+        if (gPage==0) traineau(g); SolidBrush b(hx(0xFFFFFF,170)); for (auto& f:gNeige) g.FillEllipse(&b,f.x+6*std::sin(f.p+f.y*.02f),f.y,f.r*2,f.r*2);
         guirlande(g);
     }
     if (gPage==0) boutonMarche(g);
@@ -541,7 +600,7 @@ void dessiner(Graphics& g) {
             }
             if (a) for (int k=4;k>0;k--) { Rf o=r; o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,alpha(gTheme==2?t.accent:t.lueur,gTheme==0?.09f:.07f),Color(0,0,0,0)); }
             if (a) { plein(g,r,20); if (tenue) boite(g,r,20,Color(0,0,0,0),t.lueur); } else { ombre(g,r,20); boite(g,r,20,mel(t.carte,t.survol,tenue?1:h),tenue?t.lueur:mel(t.bord,t.accent,h*.8f)); }
-            Color k=a?t.surAccent:t.texte; icone(g,gVoix[i].icone,r.X+r.Width/2,r.Y+23,k); ecrire(g,gVoix[i].nom,Rf(r.X+4,r.Y+38,r.Width-8,20),13,k,a,1);
+            neigeSur(g,r,(int)gVoix[i].nom.size()*7+gVoix[i].icone); Color k=a?t.surAccent:t.texte; icone(g,gVoix[i].icone,r.X+r.Width/2,r.Y+23,k); ecrire(g,gVoix[i].nom,Rf(r.X+4,r.Y+38,r.Width-8,20),13,k,a,1);
             float v=tenue?1:h; if (v>.05f) { SolidBrush b(alpha(a?t.surAccent:t.doux,v*.8f)); for (int n=0;n<6;n++) g.FillEllipse(&b,r.GetRight()-16+(n%2)*5,r.Y+9+(n/2)*5,2.6f,2.6f); }     // poignée
         };
         if (gGlisse) { Rf f=fente(gPris); GraphicsPath p; arrondi(p,f,20); Pen n(alpha(t.lueur,.55f),1.5f); REAL dash[2]={3,3}; n.SetDashPattern(dash,2); g.DrawPath(&n,&p); }
@@ -550,7 +609,7 @@ void dessiner(Graphics& g) {
             Rf r(24,524+gBas,412,42); bool a=!gReglages.actif; float h=gChaud[Z_NORMAL];
             if (a) for (int k=4;k>0;k--) { Rf o=r; o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,alpha(gTheme==2?t.accent:t.lueur,gTheme==0?.09f:.07f),Color(0,0,0,0)); }
             if (a) plein(g,r,20); else { ombre(g,r,20); boite(g,r,20,mel(t.carte,t.survol,h),mel(t.bord,t.accent,h*.8f)); }
-            ecrire(g,L"Sans config (ma vraie voix)",r,14,a?t.surAccent:t.texte,a,1);
+            neigeSur(g,r,11); ecrire(g,L"Sans config (ma vraie voix)",r,14,a?t.surAccent:t.texte,a,1);
         }
         interrupteur(g,Z_ECOUTE,L"M'entendre dans mon casque",gEcoutes);
         { Rf r(24,624+gBas,412,40); ombre(g,r,18); boite(g,r,18,mel(t.carte,t.survol,gChaud[Z_AIDE]),mel(t.bord,t.accent,gChaud[Z_AIDE]*.8f)); ecrire(g,L"On ne t'entend pas ?",r,14,t.texte,true,1); }
@@ -603,7 +662,7 @@ void dessiner(Graphics& g) {
     if (gClavier&&gFocus) { Rf r=zone(gFocus); if (r.Width) { r.Inflate(3,3); GraphicsPath p; arrondi(p,r,gFocus==Z_START?122:22); Pen n(t.texte,2); g.DrawPath(&n,&p); } }
 }
 void rendre() {
-    if (gFondTheme!=gTheme) peindreFond();
+    if (gFondTheme!=gTheme*3+gPage) peindreFond();
     const int W=S(LARG), H=S(HAUT); GdiFlush();
     auto sur=[&](DWORD* pix, void (*f)(Graphics&)) {
         gCible=pix; Bitmap bm(W,H,W*4,PixelFormat32bppPARGB,(BYTE*)pix); Graphics g(&bm); g.ScaleTransform(gDpi/96.f,gDpi/96.f);
