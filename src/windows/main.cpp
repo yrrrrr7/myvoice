@@ -234,7 +234,7 @@ std::vector<Voix> lireVoix(const char* json) {
         auto n=[&](const wchar_t* k,double a,double b){ return borne(_wtof(champJson(o,k).c_str()),a,b); };
         v.id=champJson(o,L"id"); v.nom=champJson(o,L"nom").substr(0,24); v.hauteur=n(L"hauteur",-12,12); v.config=n(L"config",0,100); v.basses=n(L"basses",0,12); v.volume=n(L"volume",-20,20); if (!champJson(o,L"bruit").empty()) v.bruit=n(L"bruit",-60,-20);
         v.clean=n(L"clean",0,100); v.robot=champJson(o,L"robot").substr(0,4)==L"true"; wstring i=champJson(o,L"icone");
-        v.icone=i==L"onde"?3:i==L"demon"?4:i==L"robot"?5:i==L"clean"?7:i==L"config"?(v.config<100?2:v.hauteur<0?1:0):6;
+        v.icone=i==L"onde"?3:i==L"demon"?4:i==L"robot"?5:i==L"clean"?7:i==L"config"?(v.hauteur<-2?1:v.hauteur>-1?2:0):6;
         if (!v.id.empty()&&!v.nom.empty()) l.push_back(v);
     }
     return l;

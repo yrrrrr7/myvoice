@@ -145,10 +145,12 @@ struct Moteur {
             double a=std::min(std::max(0.2/std::max(env,1e-4),0.5),9.0);
             for (int i=0;i<BLOC;i++) x[i]*=rampe(ampli,a,i);
             ampli=a;
+            clean.traiter(x,r.clean/100,maintien==20&&brut>0.003);      // avant la hauteur : le calibrage est le même pour toutes les voix
             hauteur.traiter(x,r.hauteur);
+
             if (r.robot) for (int i=0;i<BLOC;i++) x[i]*=std::sin(2*PI*50*(phase+i)/FREQ)*1.4;
             phase=(phase+BLOC)%FREQ;
-            clean.traiter(x,r.clean/100,maintien==20&&brut>0.003);
+
             config.traiter(x,r.config/100);
             basses.traiter(x,r.basses);
             double g=std::pow(10,r.volume/20);

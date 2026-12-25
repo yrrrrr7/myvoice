@@ -1,9 +1,9 @@
 [
-  { "id": "clean",           "nom": "Clean",           "icone": "clean",  "hauteur": 0,   "config": 0,   "basses": 0, "volume": -3, "robot": false, "clean": 100 },
-  { "id": "config-grave",    "nom": "Config grave",    "icone": "config", "hauteur": 0,   "config": 100, "basses": 0, "volume": 0, "robot": false },
-  { "id": "config-plus",     "nom": "Config + grave",  "icone": "config", "hauteur": -3,  "config": 100, "basses": 0, "volume": 0, "robot": false },
-  { "id": "config-legere",   "nom": "Config légère",   "icone": "config", "hauteur": 0,   "config": 50,  "basses": 0, "volume": 0, "robot": false },
-  { "id": "grave-naturelle", "nom": "Grave naturelle", "icone": "onde",   "hauteur": -4,  "config": 0,   "basses": 4, "volume": 0, "robot": false },
-  { "id": "demon",           "nom": "Démon",           "icone": "demon",  "hauteur": -12, "config": 0,   "basses": 8, "volume": 0, "robot": false },
-  { "id": "robot",           "nom": "Robot",           "icone": "robot",  "hauteur": -2,  "config": 0,   "basses": 2, "volume": 0, "robot": true }
+  { "id": "clean",           "nom": "Clean",           "icone": "clean",  "hauteur": 0,    "config": 0, "basses": 0,   "volume": -3, "robot": false, "clean": 100 },
+  { "id": "config-grave",    "nom": "Config grave",    "icone": "config", "hauteur": -1.5, "config": 0, "basses": 1.5, "volume": -3, "robot": false, "clean": 100 },
+  { "id": "config-plus",     "nom": "Config + grave",  "icone": "config", "hauteur": -2.5, "config": 0, "basses": 2,   "volume": -3, "robot": false, "clean": 100 },
+  { "id": "config-legere",   "nom": "Config légère",   "icone": "config", "hauteur": -0.5, "config": 0, "basses": 1,   "volume": -3, "robot": false, "clean": 100 },
+  { "id": "grave-naturelle", "nom": "Grave naturelle", "icone": "onde",   "hauteur": -2,   "config": 0, "basses": 1.5, "volume": -3, "robot": false, "clean": 0 },
+  { "id": "demon",           "nom": "Démon",           "icone": "demon",  "hauteur": -5,   "config": 0, "basses": 3,   "volume": -3, "robot": false, "clean": 50 },
+  { "id": "robot",           "nom": "Robot",           "icone": "robot",  "hauteur": -2,   "config": 0, "basses": 2,   "volume": 0,  "robot": true }
 ]
