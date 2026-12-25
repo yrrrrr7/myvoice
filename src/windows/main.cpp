@@ -136,7 +136,7 @@ std::vector<Voix> gVoix;
 wstring gId;     // dernière voix choisie, pour départager deux voix identiques
 struct Curseur { const wchar_t *cle,*nom,*unite; double mini,maxi,pas; double Reglages::*val; };
 const Curseur CUR[5]={{L"config",L"Effet config",L"%",0,100,5,&Reglages::config},{L"hauteur",L"Hauteur de la voix",L"demi-tons",-12,12,.5,&Reglages::hauteur},
-                {L"basses",L"Basses en plus",L"dB",0,12,.5,&Reglages::basses},{L"volume",L"Volume",L"dB",-20,20,.5,&Reglages::volume},
+                {L"basses",L"Basses",L"dB",-12,12,.5,&Reglages::basses},{L"volume",L"Volume",L"dB",-20,20,.5,&Reglages::volume},
                 {L"bruit",L"Coupe-bruit",L"dB",-60,-20,1,&Reglages::bruit}};
 enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_AIDE=15,Z_GARDER=16,Z_EFFACER,Z_NOUVELLE,Z_DEFAUT,Z_VOIX=20,Z_CUR=40,Z_RECAL=46,Z_AUTO,Z_ITEM=50,Z_MAX=150 };
 struct Zone { int id; Rf r; };
@@ -232,7 +232,7 @@ std::vector<Voix> lireVoix(const char* json) {
     while ((p=t.find(L'{',p))!=wstring::npos && l.size()<9) {
         size_t f=t.find(L'}',p); if (f==wstring::npos) break; wstring o=t.substr(p,f-p+1); p=f; Voix v;
         auto n=[&](const wchar_t* k,double a,double b){ return borne(_wtof(champJson(o,k).c_str()),a,b); };
-        v.id=champJson(o,L"id"); v.nom=champJson(o,L"nom").substr(0,24); v.hauteur=n(L"hauteur",-12,12); v.config=n(L"config",0,100); v.basses=n(L"basses",0,12); v.volume=n(L"volume",-20,20); if (!champJson(o,L"bruit").empty()) v.bruit=n(L"bruit",-60,-20);
+        v.id=champJson(o,L"id"); v.nom=champJson(o,L"nom").substr(0,24); v.hauteur=n(L"hauteur",-12,12); v.config=n(L"config",0,100); v.basses=n(L"basses",-12,12); v.volume=n(L"volume",-20,20); if (!champJson(o,L"bruit").empty()) v.bruit=n(L"bruit",-60,-20);
         v.clean=n(L"clean",0,100); v.robot=champJson(o,L"robot").substr(0,4)==L"true"; wstring i=champJson(o,L"icone");
         v.icone=i==L"onde"?3:i==L"demon"?4:i==L"robot"?5:i==L"clean"?7:i==L"config"?(v.hauteur<-2?1:v.hauteur>-1?2:0):6;
         if (!v.id.empty()&&!v.nom.empty()) l.push_back(v);
@@ -293,7 +293,11 @@ void chargerVoix() {
     for (int i=1;i<=3;i++) { wchar_t k[16]; swprintf(k,16,L"perso%d",i); wstring t=lireIni(k); size_t b=t.find(L'|'); if (b==wstring::npos) continue;
         Voix v; int rob=0; wchar_t id[16]=L""; v.nom=t.substr(0,b); if (swscanf(t.c_str()+b+1,L"%lf|%lf|%lf|%lf|%d|%lf|%15l[^|]|%lf",&v.hauteur,&v.config,&v.basses,&v.volume,&rob,&v.bruit,id,&v.clean)<5) continue;
         v.robot=rob; v.perso=true; v.icone=6; v.id=*id?id:k; gVoix.push_back(v); }
-    ranger(); lireMods(); mettreVoix(std::max(0,choisie()),false);
+    ranger(); lireMods();
+    if (lireIni(L"mods")!=L"10") {      // les voix d'origine ont été refaites : l'ancien « Effet config » enregistré par-dessus les gonflait en basses
+        for (auto& v:gVoix) { auto m=gMods.find(v.id); if (!v.perso&&v.id!=L"clean"&&m!=gMods.end()&&m->second[0]>0) { gMods.erase(m); garderMod(v.id); } } ecrireIni(L"mods",L"10");
+    }
+    mettreVoix(std::max(0,choisie()),false);
 }
 void garderVoix() {
     auto l=persos(); if (l.size()>=3) { MessageBoxW(gWnd,L"Tu as déjà 3 voix perso. Choisis-en une et supprime-la pour faire de la place.",L"My Voice",MB_ICONINFORMATION); return; }
@@ -575,7 +579,7 @@ void dessiner(Graphics& g) {
         champ(g,Z_SORTIE,L"Envoyer la voix vers"); champ(g,Z_CASQUE,L"Mon casque");
         for (int i=0;i<5;i++) {
             auto& u=CUR[i]; Rf r(24,244+i*61,412,50); double v=gReglages.*u.val; wchar_t s[64];
-            bool signe=u.val==&Reglages::hauteur||u.val==&Reglages::volume;
+            bool signe=u.val==&Reglages::hauteur||u.val==&Reglages::basses||u.val==&Reglages::volume;
             if (u.val==&Reglages::bruit&&v<=-60) wcscpy(s,L"désactivé"); else swprintf(s,64,signe&&v>0?L"+%g %ls":L"%g %ls",v,u.unite);
             ecrire(g,u.nom,Rf(r.X+2,r.Y,250,22),14.5f,t.texte); ecrire(g,s,Rf(r.X+210,r.Y,200,22),14.5f,t.doux,false,2);
             float x0=r.X+10, l=r.Width-20, y=r.Y+36, x=x0+l*(float)((v-u.mini)/(u.maxi-u.mini)), z=u.mini<0&&u.maxi>0?x0+l/2:x0;

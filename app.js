@@ -3,7 +3,7 @@ const lire = (k, d) => { try { return JSON.parse(localStorage.getItem('myvoice.'
 const garder = (k, v) => { try { localStorage.setItem('myvoice.' + k, JSON.stringify(v)); } catch {} };
 const CURSEURS = [
   ['config', 'Effet config', 0, 100, 5, '%'], ['hauteur', 'Hauteur de la voix', -12, 12, .5, 'demi-tons'],
-  ['basses', 'Basses en plus', 0, 12, .5, 'dB'], ['volume', 'Volume', -20, 20, .5, 'dB'], ['bruit', 'Coupe-bruit', -60, -20, 1, 'dB']];
+  ['basses', 'Basses', -12, 12, .5, 'dB'], ['volume', 'Volume', -20, 20, .5, 'dB'], ['bruit', 'Coupe-bruit', -60, -20, 1, 'dB']];
 const ICONES = {
   config: '<path stroke-width="3.6" d="M3 4v17M9 7v14M15 18v3M21 17v4M27 12v9" transform="scale(.93 1)"/>',
   onde: '<path d="M2 12C6-2 10-2 14 12s8 14 12 0"/>',
@@ -21,7 +21,7 @@ const toutes = () => [...officielles, ...persos];
 const base = () => toutes().find(v => v.id === choix) ?? toutes()[0];
 const courante = () => ({ ...base(), ...modifs[choix] });
 const borne = (v, a, b) => Math.min(b, Math.max(a, Number(v) || 0));
-const propre = v => ({ nom: String(v.nom ?? '').trim().slice(0, 24) || 'Ma voix', icone: 'perso', hauteur: borne(v.hauteur, -12, 12), config: borne(v.config, 0, 100), basses: borne(v.basses, 0, 12), volume: borne(v.volume, -20, 20), robot: !!v.robot, clean: borne(v.clean, 0, 100) });
+const propre = v => ({ nom: String(v.nom ?? '').trim().slice(0, 24) || 'Ma voix', icone: 'perso', hauteur: borne(v.hauteur, -12, 12), config: borne(v.config, 0, 100), basses: borne(v.basses, -12, 12), volume: borne(v.volume, -20, 20), robot: !!v.robot, clean: borne(v.clean, 0, 100) });
 const envoyer = () => noeud?.port.postMessage({ ...courante(), bruit, actif });
 
 function afficher() {
@@ -36,7 +36,7 @@ function afficher() {
   const c = { ...courante(), bruit };
   for (const [cle, , , , , unite] of CURSEURS) {
     const i = $('c-' + cle); i.value = c[cle];
-    $('o-' + cle).textContent = cle === 'bruit' && c.bruit <= -60 ? 'désactivé' : `${['hauteur', 'volume'].includes(cle) && c[cle] > 0 ? '+' : ''}${String(c[cle]).replace('.', ',')} ${unite}`;
+    $('o-' + cle).textContent = cle === 'bruit' && c.bruit <= -60 ? 'désactivé' : `${['hauteur', 'basses', 'volume'].includes(cle) && c[cle] > 0 ? '+' : ''}${String(c[cle]).replace('.', ',')} ${unite}`;
   }
   $('supprimer').hidden = !persos.some(v => v.id === choix); $('remettre').hidden = !modifs[choix];
   textes();
