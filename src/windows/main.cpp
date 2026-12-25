@@ -128,8 +128,8 @@ typedef RectF Rf;
 struct Theme { const wchar_t* nom; Color haut,bas,carte,survol,bord,texte,doux,accent,surAccent,lueur,accent2,amb1,amb2; };
 Color hx(unsigned v, int a=255) { return Color(a,v>>16&255,v>>8&255,v&255); }
 const Theme THEMES[3]={      // accent2 : bas des dégradés ; amb1, amb2 : lumières d'ambiance du fond
- {L"Sombre",hx(0x111019),hx(0x07070B),hx(0x191824),hx(0x252336),hx(0x2D2A40),hx(0xF5F4FA),hx(0xA5A2B8),hx(0x7A5CFF),hx(0xFFFFFF),hx(0x9B7BFF),hx(0x4E3BE0),hx(0x6A3DFF),hx(0x1E7BFF)},
- {L"Clair",hx(0xFFFCFA),hx(0xF3F1FB),hx(0xFFFFFF),hx(0xF6F3FF),hx(0xE4DFEE),hx(0x211D33),hx(0x645E7A),hx(0x6246EA),hx(0xFFFFFF),hx(0x8F75FF),hx(0x4B35D1),hx(0xFFB38A),hx(0x9FB4FF)},
+ {L"Sombre",hx(0x18181A),hx(0x080809),hx(0x1F1F22),hx(0x2C2C30),hx(0x3A3A3F),hx(0xF5F5F6),hx(0xA6A6AD),hx(0xF1F1F3),hx(0x121214),hx(0xE2E2E6),hx(0xB4B4BB),hx(0x6E6E76),hx(0x55555C)},
+ {L"Clair",hx(0xFFFFFF),hx(0xECECEF),hx(0xFFFFFF),hx(0xF3F3F5),hx(0xDADADF),hx(0x18181B),hx(0x5E5E67),hx(0x2E2E33),hx(0xFFFFFF),hx(0x8E8E98),hx(0x0C0C0E),hx(0xD3D3DA),hx(0xC9C9D1)},
  {L"Noël",hx(0x17503D),hx(0x08231B),hx(0x1B4A3A),hx(0x256150),hx(0x35705C),hx(0xFFF8EA),hx(0xB5D0C2),hx(0xD62B3F),hx(0xFFFFFF),hx(0xFFC857),hx(0xB92236),hx(0xFFC857),hx(0xFFC857)}};
 struct Voix { wstring id, nom; double hauteur=0, config=0, basses=0, volume=0, bruit=-50, clean=0; bool robot=false; int icone=0; bool perso=false; };
 std::vector<Voix> gVoix;
@@ -454,7 +454,7 @@ void interrupteur(Graphics& g, int id, const wchar_t* t, bool on) {
     Rf s(r.GetRight()-46,r.Y+r.Height/2-12,44,24); boite(g,s,24,on?T().accent:mel(T().carte,T().survol,gChaud[id]),on?T().accent:T().doux);
     SolidBrush b(on?T().surAccent:T().doux); g.FillEllipse(&b,on?s.X+23:s.X+4,s.Y+4,16.f,16.f);
 }
-void ombre(Graphics& g, Rf r, float d) { if (gTheme!=1) return; for (int k=4;k>0;k--) { Rf o=r; o.Offset(0,3); o.Inflate(k*1.5f,k*1.5f); boite(g,o,d+k*3.f,Color(9,70,50,130),Color(0,0,0,0)); } }
+void ombre(Graphics& g, Rf r, float d) { if (gTheme!=1) return; for (int k=4;k>0;k--) { Rf o=r; o.Offset(0,3); o.Inflate(k*1.5f,k*1.5f); boite(g,o,d+k*3.f,Color(9,20,20,28),Color(0,0,0,0)); } }
 void plein(Graphics& g, Rf r, float d) { GraphicsPath p; arrondi(p,r,d); LinearGradientBrush b(PointF(0,r.Y-1),PointF(0,r.GetBottom()+1),T().accent,T().accent2); g.FillPath(&b,&p); Pen n(mel(T().accent,hx(0xFFFFFF),.28f),1); g.DrawPath(&n,&p); }
 void champ(Graphics& g, int id, const wchar_t* titre) {
     Rf r=champListe(id); int k=id-Z_MICRO;
