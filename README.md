@@ -18,4 +18,4 @@ Modificateur de voix pour micro.
 | `src/windows/` | Le logiciel Windows. Pour publier une version : augmenter `VERSION` dans `version.h`, lancer `sh src/windows/compiler.sh`, envoyer `MyVoice.exe` et `version.json` |
 | `src/` | Le traitement du son, à recompiler avec `sh src/compiler.sh` (demande `pip install ziglang`) |
 
-Dans `voix.json` : `hauteur` de -12 à 12 demi-tons, `config` de 0 à 100 %, `basses` de 0 à 12 dB, `volume` de -20 à 20 dB.
+Dans `voix.json` : `hauteur` de -12 à 12 demi-tons, `config` de 0 à 100 %, `basses` de 0 à 12 dB, `volume` de -20 à 20 dB, `clean` de 0 à 100 % (réglage automatique sur la voix et le micro).

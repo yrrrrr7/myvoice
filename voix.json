@@ -1,4 +1,5 @@
 [
+  { "id": "clean",           "nom": "Clean",           "icone": "clean",  "hauteur": 0,   "config": 0,   "basses": 0, "volume": -3, "robot": false, "clean": 100 },
   { "id": "config-grave",    "nom": "Config grave",    "icone": "config", "hauteur": 0,   "config": 100, "basses": 0, "volume": 0, "robot": false },
   { "id": "config-plus",     "nom": "Config + grave",  "icone": "config", "hauteur": -3,  "config": 100, "basses": 0, "volume": 0, "robot": false },
   { "id": "config-legere",   "nom": "Config légère",   "icone": "config", "hauteur": 0,   "config": 50,  "basses": 0, "volume": 0, "robot": false },

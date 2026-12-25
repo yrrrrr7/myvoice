@@ -8,6 +8,7 @@ const ICONES = {
   config: '<path stroke-width="3.6" d="M3 4v17M9 7v14M15 18v3M21 17v4M27 12v9" transform="scale(.93 1)"/>',
   onde: '<path d="M2 12C6-2 10-2 14 12s8 14 12 0"/>',
   demon: '<path d="M6 9C3 7 3 4 4 2c1 3 3 4 5 4M22 9c3-2 3-5 2-7-1 3-3 4-5 4"/><circle cx="14" cy="13" r="9"/><path d="M11 11h.01M17 11h.01M10 16c2 2.5 6 2.5 8 0"/>',
+  clean: '<path fill="currentColor" stroke="none" d="M12 2l2.6 8.4L23 13l-8.4 2.6L12 24l-2.6-8.4L1 13l8.4-2.6zM23 0l1.2 3.8L28 5l-3.800 1.200L23 10l-1.200-3.800L18 5l3.800-1.200z"/>',
   robot: '<rect x="4" y="7" width="20" height="15" rx="4"/><path d="M10 13h.01M18 13h.01M11 18h6M14 7V3"/>',
   perso: '<circle cx="14" cy="8" r="5"/><path d="M4 23c1-6 5-8 10-8s9 2 10 8"/>' };
 
@@ -20,7 +21,7 @@ const toutes = () => [...officielles, ...persos];
 const base = () => toutes().find(v => v.id === choix) ?? toutes()[0];
 const courante = () => ({ ...base(), ...modifs[choix] });
 const borne = (v, a, b) => Math.min(b, Math.max(a, Number(v) || 0));
-const propre = v => ({ nom: String(v.nom ?? '').trim().slice(0, 24) || 'Ma voix', icone: 'perso', hauteur: borne(v.hauteur, -12, 12), config: borne(v.config, 0, 100), basses: borne(v.basses, 0, 12), volume: borne(v.volume, -20, 20), robot: !!v.robot });
+const propre = v => ({ nom: String(v.nom ?? '').trim().slice(0, 24) || 'Ma voix', icone: 'perso', hauteur: borne(v.hauteur, -12, 12), config: borne(v.config, 0, 100), basses: borne(v.basses, 0, 12), volume: borne(v.volume, -20, 20), robot: !!v.robot, clean: borne(v.clean, 0, 100) });
 const envoyer = () => noeud?.port.postMessage({ ...courante(), bruit, actif });
 
 function afficher() {
@@ -72,8 +73,8 @@ $('supprimer').onclick = async () => {
   persos = persos.filter(v => v.id !== choix); delete modifs[choix]; choix = officielles[0].id; changer();
 };
 $('partager').onclick = async () => {
-  const { nom, hauteur, config, basses, volume, robot } = courante();
-  const lien = location.origin + location.pathname + '#voix=' + encodeURIComponent(JSON.stringify({ nom, hauteur, config, basses, volume, robot }));
+  const { nom, hauteur, config, basses, volume, robot, clean } = courante();
+  const lien = location.origin + location.pathname + '#voix=' + encodeURIComponent(JSON.stringify({ nom, hauteur, config, basses, volume, robot, clean }));
   try { await navigator.clipboard.writeText(lien); $('partager').textContent = 'Lien copié'; setTimeout(() => $('partager').textContent = 'Copier le lien de cette voix', 2000); }
   catch { demander('Lien de la voix', lien, 'Fermer'); }
 };

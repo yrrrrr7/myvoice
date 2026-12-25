@@ -6,7 +6,7 @@
 #include "filtres.h"
 const int FREQ = 48000, BLOC = 480;
 const double PI = 3.14159265358979323846;
-struct Reglages { double config=100, hauteur=0, basses=0, volume=0, bruit=-50; bool robot=false, actif=true; };
+struct Reglages { double config=100, hauteur=0, basses=0, volume=0, bruit=-50, clean=0; bool robot=false, actif=true; };
 
 inline double rmsDe(const double* x) { double s=0; for (int i=0;i<BLOC;i++) s+=x[i]*x[i]; return std::sqrt(s/BLOC); }
 inline double rampe(double a, double b, int i) { return a+(b-a)*i/(BLOC-1); }
@@ -78,8 +78,57 @@ struct Basses {
     }
 };
 
+// Voix « Clean » : pendant les premières secondes de parole, mesure la voix et le micro,
+// puis corrige doucement les fréquences pour approcher une voix chaude et nette.
+#include "cible_clean.h"
+struct Clean {
+    static const int M=12, T=4096, N=1024, UTILE=1200;     // UTILE : 12 s de parole
+    double gains[M]={0}; int appris=0; volatile int version=0;
+    double somme[M]={0}, re[T], im[T]; float z[N-1+BLOC]={0}, hist[2048]={0}, h[N], h0[N]; double dose=0; int vus=0, compte=0; bool pret=false, fondu=false;
+    static double centre(int k) { static const double c[M]={80,125,200,315,500,800,1250,2000,3150,5000,8000,12000}; return c[k]; }
+    static double bord(int k) { return k==0?56:k==M?15000:std::sqrt(centre(k-1)*centre(k)); }
+    void fft(int n, int sens) {
+        for (int i=1,j=0;i<n;i++) { int b=n>>1; for (;j&b;b>>=1) j^=b; j^=b; if (i<j) { std::swap(re[i],re[j]); std::swap(im[i],im[j]); } }
+        for (int l=2;l<=n;l<<=1) { double a=sens*2*PI/l, wr=std::cos(a), wi=std::sin(a); for (int i=0;i<n;i+=l) { double cr=1,ci=0; for (int k=0;k<l/2;k++) { int u=i+k,v=u+l/2; double xr=re[v]*cr-im[v]*ci, xi=re[v]*ci+im[v]*cr; re[v]=re[u]-xr; im[v]=im[u]-xi; re[u]+=xr; im[u]+=xi; double t=cr*wr-ci*wi; ci=cr*wi+ci*wr; cr=t; } } }
+    }
+    void filtre() {        // courbe en dB -> filtre sans retard
+        std::memcpy(h0,h,sizeof h); fondu=pret;
+        for (int i=0;i<=T/2;i++) {
+            double f=std::max(20.0,(double)i*FREQ/T), db; int k=0; while (k<M-1&&f>centre(k+1)) k++;
+            if (f<=centre(0)) db=f<60?gains[0]-12*std::log2(60/f):gains[0]; else if (k>=M-1) db=gains[M-1]; else { double u=std::log(f/centre(k))/std::log(centre(k+1)/centre(k)); u=u*u*(3-2*u); db=gains[k]*(1-u)+gains[k+1]*u; }
+            re[i]=db*std::log(10.0)/20; im[i]=0; if (i&&i<T/2) { re[T-i]=re[i]; im[T-i]=0; }
+        }
+        fft(T,1); for (int i=0;i<T;i++) { re[i]/=T; im[i]=0; if (i&&i<T/2) re[i]*=2; else if (i>T/2) re[i]=0; }
+        fft(T,-1); for (int i=0;i<T;i++) { double e=std::exp(re[i]), a=im[i]; re[i]=e*std::cos(a); im[i]=e*std::sin(a); }
+        fft(T,1); for (int i=0;i<N;i++) h[N-1-i]=(float)(re[i]/T*(i>N-128?(N-i)/128.0:1)); pret=true;
+    }
+    void apprendre(const double* x) {
+        std::memmove(hist,hist+BLOC,(2048-BLOC)*sizeof(float)); for (int i=0;i<BLOC;i++) hist[2048-BLOC+i]=(float)x[i];
+        if (++compte%2) { appris++; return; }
+        for (int i=0;i<2048;i++) { re[i]=hist[i]*(0.5-0.5*std::cos(2*PI*i/2047)); im[i]=0; } fft(2048,-1);
+        for (int k=0;k<M;k++) { double e=0; int a=(int)std::ceil(bord(k)*2048/FREQ), b=std::max(a+1,(int)std::ceil(bord(k+1)*2048/FREQ)); for (int i=a;i<b;i++) e+=re[i]*re[i]+im[i]*im[i]; somme[k]+=e/(b-a); }
+        appris++; if (appris%100>1&&appris<UTILE) return;
+        double d[M], m=0, p=std::min(1.0,appris/500.0); for (int k=0;k<M;k++) d[k]=10*std::log10(somme[k]+1e-12); for (int k=2;k<9;k++) m+=d[k]/7;
+        for (int k=0;k<M;k++) { double g=CIBLE_CLEAN[k]-(d[k]-m); double haut=k==0||k==M-1?7:12; gains[k]=0.9*p*std::min(haut,std::max(-12.0,g)); }     // 90 % du chemin : reste naturel
+        version++;
+    }
+    void traiter(double* x, double cible, bool parle) {
+        if (cible<=0&&dose<=0) return;
+        if (cible>0&&parle&&appris<UTILE) apprendre(x);
+        if (!pret||vus!=version) { vus=version; filtre(); }
+        std::memmove(z,z+BLOC,(N-1)*sizeof(float)); for (int i=0;i<BLOC;i++) z[N-1+i]=(float)x[i];
+        for (int n=0;n<BLOC;n++) {
+            float a=0,b=0; const float* p=z+n; for (int i=0;i<N;i++) a+=p[i]*h[i]; if (fondu) { for (int i=0;i<N;i++) b+=p[i]*h0[i]; double u=rampe(0,1,n); a=(float)(a*u+b*(1-u)); }
+            double q=rampe(dose,cible,n); x[n]=x[n]*(1-q)+a*q;
+        }
+        fondu=false; dose=cible;
+    }
+    void poser(const double* g) { for (int k=0;k<M;k++) gains[k]=g[k]; appris=UTILE; version++; }
+    void oublier() { for (int k=0;k<M;k++) gains[k]=somme[k]=0; appris=0; version++; }
+};
+
 struct Moteur {
-    Hauteur hauteur; Config config; Basses basses;
+    Hauteur hauteur; Config config; Basses basses; Clean clean;
     double porte=1, gain=1, env=0.03, ampli=1; int maintien=0, phase=0; volatile int muet=0;   // muet : blocs de silence total reçus du micro
     volatile float niveau=0;
     void traiter(const float* in, float* out, const Reglages& r) {
@@ -99,6 +148,7 @@ struct Moteur {
             hauteur.traiter(x,r.hauteur);
             if (r.robot) for (int i=0;i<BLOC;i++) x[i]*=std::sin(2*PI*50*(phase+i)/FREQ)*1.4;
             phase=(phase+BLOC)%FREQ;
+            clean.traiter(x,r.clean/100,maintien==20&&brut>0.003);
             config.traiter(x,r.config/100);
             basses.traiter(x,r.basses);
             double g=std::pow(10,r.volume/20);

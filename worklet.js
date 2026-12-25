@@ -9,7 +9,7 @@ class MaVoix extends AudioWorkletProcessor {
     this.out = new Float32Array(this.e.memory.buffer, this.e.sortie(), 480);
     this.n = 0; this.file = new Float32Array(4096); this.r = 0; this.w = 480 + 128;   // réserve de départ
     this.k = 0; this.max = 0;
-    const regle = r => this.e.regler(r.config, r.hauteur, r.basses, r.volume, r.bruit, r.robot ? 1 : 0, r.actif ? 1 : 0);
+    const regle = r => this.e.regler(r.config, r.hauteur, r.basses, r.volume, r.bruit, r.robot ? 1 : 0, r.actif ? 1 : 0, r.clean || 0);
     regle(o.processorOptions.reglages);
     this.port.onmessage = m => regle(m.data);
   }

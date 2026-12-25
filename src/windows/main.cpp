@@ -97,8 +97,9 @@ bool ouvrir(bool micro, ma_device_id* id, File* f, ma_result& err) {
     if (err==MA_SUCCESS) gNbDev++;
     return err==MA_SUCCESS;
 }
+double gAppris[Clean::M]; bool gAppriseOk=false;
 bool demarrerAudio(Appareil& micro, std::vector<Appareil*> sorties, ma_result& err) {
-    arreterAudio(); gMoteur=new Moteur; gRempli=0; gNbFiles=(int)sorties.size();
+    arreterAudio(); gMoteur=new Moteur; if (gAppriseOk) gMoteur->clean.poser(gAppris); gRempli=0; gNbFiles=(int)sorties.size();
     bool ok=true;
     for (int k=0;k<gNbFiles && ok;k++) { gFiles[k].vider(); ok=ouvrir(false,&sorties[k]->id,&gFiles[k],err); }
     ok = ok && ouvrir(true,&micro.id,nullptr,err);
@@ -125,19 +126,19 @@ const Theme THEMES[3]={
  {L"Sombre",hx(0x22242D),hx(0x111217),hx(0x2A2D37),hx(0x373B48),hx(0x3B3F4C),hx(0xF4F3F0),hx(0xA9ADBB),hx(0xF0A63A),hx(0x1B1408),hx(0xF0A63A)},
  {L"Clair",hx(0xFBFBFD),hx(0xE3E8F1),hx(0xFFFFFF),hx(0xEFF3FA),hx(0xCDD5E2),hx(0x1C2433),hx(0x566076),hx(0x2456D6),hx(0xFFFFFF),hx(0x5B8CFF)},
  {L"Noël",hx(0x17503D),hx(0x08231B),hx(0x1B4A3A),hx(0x256150),hx(0x35705C),hx(0xFFF8EA),hx(0xB5D0C2),hx(0xD62B3F),hx(0xFFFFFF),hx(0xFFC857)}};
-struct Voix { wstring id, nom; double hauteur=0, config=0, basses=0, volume=0, bruit=-50; bool robot=false; int icone=0; bool perso=false; };
+struct Voix { wstring id, nom; double hauteur=0, config=0, basses=0, volume=0, bruit=-50, clean=0; bool robot=false; int icone=0; bool perso=false; };
 std::vector<Voix> gVoix;
 wstring gId;     // dernière voix choisie, pour départager deux voix identiques
 struct Curseur { const wchar_t *cle,*nom,*unite; double mini,maxi,pas; double Reglages::*val; };
 const Curseur CUR[5]={{L"config",L"Effet config",L"%",0,100,5,&Reglages::config},{L"hauteur",L"Hauteur de la voix",L"demi-tons",-12,12,.5,&Reglages::hauteur},
                 {L"basses",L"Basses en plus",L"dB",0,12,.5,&Reglages::basses},{L"volume",L"Volume",L"dB",-20,20,.5,&Reglages::volume},
                 {L"bruit",L"Coupe-bruit",L"dB",-60,-20,1,&Reglages::bruit}};
-enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_AIDE=15,Z_GARDER=16,Z_EFFACER,Z_NOUVELLE,Z_DEFAUT,Z_VOIX=20,Z_CUR=40,Z_ITEM=50,Z_MAX=150 };
+enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_AIDE=15,Z_GARDER=16,Z_EFFACER,Z_NOUVELLE,Z_DEFAUT,Z_VOIX=20,Z_CUR=40,Z_RECAL=46,Z_ITEM=50,Z_MAX=150 };
 struct Zone { int id; Rf r; };
 std::vector<Zone> gZones;
 HWND gWnd; wstring gIni, gEtat; int gDpi=96, gTheme=2, gPage=0, gSurvol=0, gFocus=0, gTire=-1, gListe=0, gDefile=0;
 int gChoix[3]={-1,-1,-1};                       // micro, sortie, casque
-bool gSilence=false; bool gSale=true, gFigeSale=true, gMarche=false, gEcoutes=false, gClavier=false, gAnime=true, gSuivi=false;
+bool gSilence=false; int gCalib=-1; bool gSale=true, gFigeSale=true, gMarche=false, gEcoutes=false, gClavier=false, gAnime=true, gSuivi=false;
 float gChaud[Z_MAX]={0}, gLueur=0, gNiv=0, gT=0; DWORD gAvant=0;
 HDC gMem=0; DWORD *gPix=0,*gCouche=0,*gFondPix=0,*gCible=0; int gFondTheme=-1;
 struct Flocon { float x,y,r,v,p; } gNeige[46];
@@ -159,10 +160,16 @@ void majEtat() {
     else if (contient(s,L"voicemeeter")) gEtat=L"Active B1 dans VoiceMeeter, puis choisis « VoiceMeeter Output » dans Discord.";
     else gEtat=L"Dans Discord ou ton jeu, choisis le micro « CABLE Output ».";
 }
+void lireAppris() {      // le réglage Clean dépend du micro : un autre micro, on recommence
+    gAppriseOk=false; if (lireIni(L"clean_micro")!=nomChoix(0)||nomChoix(0).empty()) return; wstring t=lireIni(L"clean_courbe"); const wchar_t* c=t.c_str(); wchar_t* f;
+    for (int k=0;k<Clean::M;k++) { gAppris[k]=std::min(12.0,std::max(-12.0,wcstod(c,&f))); if (f==c) return; c=*f==L'|'?f+1:f; } gAppriseOk=true;
+}
+void garderAppris() { wstring t; for (int k=0;k<Clean::M;k++) { gAppris[k]=gMoteur->clean.gains[k]; wchar_t b[24]; swprintf(b,24,L"%.2f|",gAppris[k]); t+=b; } gAppriseOk=true; ecrireIni(L"clean_micro",nomChoix(0)); ecrireIni(L"clean_courbe",t); }
+int calibrage() { return gMoteur&&gReglages.actif&&gReglages.clean>0&&gMoteur->clean.appris<Clean::UTILE?gMoteur->clean.appris*100/Clean::UTILE:-1; }
 void demarrer() {
     int m=gChoix[0], s=gChoix[1], c=gChoix[2];
     if (m<0||s<0) { MessageBoxW(gWnd,L"Il faut un micro et un casque branchés.",L"My Voice",MB_ICONWARNING); return; }
-    std::vector<Appareil*> v={&gSorties[s]};
+    lireAppris(); std::vector<Appareil*> v={&gSorties[s]};
     if (gEcoutes && c>=0 && c!=s) v.push_back(&gSorties[c]);
     ma_result e; gMarche=demarrerAudio(gMicros[m],v,e); majEtat();
     if (!gMarche) {
@@ -220,14 +227,14 @@ std::vector<Voix> lireVoix(const char* json) {
         size_t f=t.find(L'}',p); if (f==wstring::npos) break; wstring o=t.substr(p,f-p+1); p=f; Voix v;
         auto n=[&](const wchar_t* k,double a,double b){ return borne(_wtof(champJson(o,k).c_str()),a,b); };
         v.id=champJson(o,L"id"); v.nom=champJson(o,L"nom").substr(0,24); v.hauteur=n(L"hauteur",-12,12); v.config=n(L"config",0,100); v.basses=n(L"basses",0,12); v.volume=n(L"volume",-20,20); if (!champJson(o,L"bruit").empty()) v.bruit=n(L"bruit",-60,-20);
-        v.robot=champJson(o,L"robot").substr(0,4)==L"true"; wstring i=champJson(o,L"icone");
-        v.icone=i==L"onde"?3:i==L"demon"?4:i==L"robot"?5:i==L"config"?(v.config<100?2:v.hauteur<0?1:0):6;
+        v.clean=n(L"clean",0,100); v.robot=champJson(o,L"robot").substr(0,4)==L"true"; wstring i=champJson(o,L"icone");
+        v.icone=i==L"onde"?3:i==L"demon"?4:i==L"robot"?5:i==L"clean"?7:i==L"config"?(v.config<100?2:v.hauteur<0?1:0):6;
         if (!v.id.empty()&&!v.nom.empty()) l.push_back(v);
     }
     return l;
 }
 void mettreVoix(int i, bool allumer=true) {
-    gId=gVoix[i].id; auto v=valeurs(i); gVerrou.prendre(); for (int k=0;k<5;k++) gReglages.*CUR[k].val=v[k]; gReglages.robot=gVoix[i].robot; if (allumer) gReglages.actif=true; gVerrou.rendre();
+    gId=gVoix[i].id; auto v=valeurs(i); gVerrou.prendre(); for (int k=0;k<5;k++) gReglages.*CUR[k].val=v[k]; gReglages.robot=gVoix[i].robot; gReglages.clean=gVoix[i].clean; if (allumer) gReglages.actif=true; gVerrou.rendre();
 }
 void oublierEssai() { int i=choisie(); if (i>=0&&modifiee()) mettreVoix(i,false); }       // pas enregistré : la voix revient comme avant
 void garderMod(const wstring& id) {
@@ -240,7 +247,7 @@ void parDefautVoix() { int i=choisie(); if (i<0) return; gMods.erase(gId); garde
 std::vector<Voix> persos() { std::vector<Voix> l; for (auto& v:gVoix) if (v.perso) l.push_back(v); return l; }
 void garderPersos() {
     auto l=persos(); for (int i=0;i<3;i++) { wchar_t k[16], t[128]=L""; swprintf(k,16,L"perso%d",i+1);
-        if (i<(int)l.size()) swprintf(t,128,L"%ls|%g|%g|%g|%g|%d|%g|%ls",l[i].nom.c_str(),l[i].hauteur,l[i].config,l[i].basses,l[i].volume,(int)l[i].robot,l[i].bruit,l[i].id.c_str()); ecrireIni(k,t); }
+        if (i<(int)l.size()) swprintf(t,128,L"%ls|%g|%g|%g|%g|%d|%g|%ls|%g",l[i].nom.c_str(),l[i].hauteur,l[i].config,l[i].basses,l[i].volume,(int)l[i].robot,l[i].bruit,l[i].id.c_str(),l[i].clean); ecrireIni(k,t); }
 }
 // Ordre choisi en glissant les cartes ; une voix nouvelle arrive à la fin.
 void ranger() {
@@ -278,14 +285,14 @@ void poserVoix(std::vector<Voix> l) {          // nouvelle liste reçue : ce que
 void chargerVoix() {
     gVoix=lireVoix(VOIX_DEPART); gId=lireIni(L"voix");
     for (int i=1;i<=3;i++) { wchar_t k[16]; swprintf(k,16,L"perso%d",i); wstring t=lireIni(k); size_t b=t.find(L'|'); if (b==wstring::npos) continue;
-        Voix v; int rob=0; wchar_t id[16]=L""; v.nom=t.substr(0,b); if (swscanf(t.c_str()+b+1,L"%lf|%lf|%lf|%lf|%d|%lf|%15ls",&v.hauteur,&v.config,&v.basses,&v.volume,&rob,&v.bruit,id)<5) continue;
+        Voix v; int rob=0; wchar_t id[16]=L""; v.nom=t.substr(0,b); if (swscanf(t.c_str()+b+1,L"%lf|%lf|%lf|%lf|%d|%lf|%15l[^|]|%lf",&v.hauteur,&v.config,&v.basses,&v.volume,&rob,&v.bruit,id,&v.clean)<5) continue;
         v.robot=rob; v.perso=true; v.icone=6; v.id=*id?id:k; gVoix.push_back(v); }
     ranger(); lireMods(); mettreVoix(std::max(0,choisie()),false);
 }
 void garderVoix() {
     auto l=persos(); if (l.size()>=3) { MessageBoxW(gWnd,L"Tu as déjà 3 voix perso. Choisis-en une et supprime-la pour faire de la place.",L"My Voice",MB_ICONINFORMATION); return; }
     int n=1; for (bool pris=true;pris;) { pris=false; for (auto& v:l) if (v.nom==L"Perso "+std::to_wstring(n)) { pris=true; n++; break; } }
-    Voix v; auto& r=gReglages; v.hauteur=r.hauteur; v.config=r.config; v.basses=r.basses; v.volume=r.volume; v.robot=r.robot; v.bruit=r.bruit; v.perso=true; v.icone=6; v.nom=L"Perso "+std::to_wstring(n); v.id=L"perso"+std::to_wstring(n);
+    Voix v; auto& r=gReglages; v.hauteur=r.hauteur; v.config=r.config; v.basses=r.basses; v.volume=r.volume; v.robot=r.robot; v.bruit=r.bruit; v.clean=r.clean; v.perso=true; v.icone=6; v.nom=L"Perso "+std::to_wstring(n); v.id=L"perso"+std::to_wstring(n);
     gId=v.id; gVoix.push_back(v); garderPersos(); dimensionner(); gPage=0;
 }
 int persoActive() { int i=choisie(); return i>=0&&gVoix[i].perso?i:-1; }
@@ -375,7 +382,7 @@ void placer() {
     } else if (gPage==1) {
         z(Z_SORTIE,24,108,412,42); z(Z_CASQUE,24,182,412,42);
         for (int i=0;i<5;i++) z(Z_CUR+i,24,244+i*61,412,50);
-        z(Z_ACTIF,24,562,412,36); z(Z_GARDER,24,602,202,38); z(Z_DEFAUT,234,602,202,38); z(Z_NOUVELLE,24,646,persoActive()>=0?202:412,34); if (persoActive()>=0) z(Z_EFFACER,234,646,202,34);
+        z(Z_ACTIF,24,562,412,36); z(Z_GARDER,24,602,202,38); z(Z_DEFAUT,234,602,202,38); bool rc=gReglages.clean>0&&persoActive()<0; z(Z_NOUVELLE,24,646,persoActive()>=0||rc?202:412,34); if (rc) z(Z_RECAL,234,646,202,34); if (persoActive()>=0) z(Z_EFFACER,234,646,202,34);
     }
 }
 int sous(float x, float y) { for (auto& z:gZones) if (z.r.Contains(x,y)) return z.id; return 0; }
@@ -412,7 +419,8 @@ void icone(Graphics& g, int i, float x, float y, Color c) {   // centrée sur x,
         PointF a[7]={{x-8,y-3},{x-12,y-5},{x-12,y-9},{x-10,y-12},{x-9,y-8},{x-6,y-7},{x-4,y-7}}, d[7]; for (int k=0;k<7;k++) d[k]=PointF(2*x-a[k].X,a[k].Y);
         GraphicsPath p; p.AddBeziers(a,7); p.CloseFigure(); g.FillPath(&b,&p); GraphicsPath q; q.AddBeziers(d,7); q.CloseFigure(); g.FillPath(&b,&q);
         g.DrawEllipse(&n,x-9,y-8,18.f,18.f); g.FillEllipse(&b,x-5.5f,y-2,3.6f,3.6f); g.FillEllipse(&b,x+1.9f,y-2,3.6f,3.6f); g.DrawArc(&n,x-4.5f,y-1,9.f,8.f,25,130);
-    } else if (i==6) { g.DrawEllipse(&n,x-5,y-12,10.f,10.f); g.DrawArc(&n,x-10,y+1,20.f,18.f,180,180); }
+    } else if (i==7) { auto e=[&](float cx,float cy,float r){ PointF p[8]; for (int k=0;k<8;k++) { float a=k*(float)PI/4, q=k%2?r*.3f:r; p[k]=PointF(cx+q*std::sin(a),cy-q*std::cos(a)); } g.FillPolygon(&b,p,8); }; e(x-2,y+1,12); e(x+10,y-8,5); }
+    else if (i==6) { g.DrawEllipse(&n,x-5,y-12,10.f,10.f); g.DrawArc(&n,x-10,y+1,20.f,18.f,180,180); }
     else {
         GraphicsPath p; arrondi(p,Rf(x-10,y-6,20,16),7); g.DrawPath(&n,&p); g.FillEllipse(&b,x-6,y-1,4.f,4.f); g.FillEllipse(&b,x+2,y-1,4.f,4.f);
         g.DrawLine(&n,x-3,y+6,x+3,y+6); g.DrawLine(&n,x,y-6,x,y-10); g.FillEllipse(&b,x-2,y-13,4.f,4.f);
@@ -496,8 +504,8 @@ void dessiner(Graphics& g) {
     if (gPage) trait(g,t.texte,1.9f,{{c.X+2,c.Y-6},{c.X-4,c.Y},{c.X+2,c.Y+6}});
     else for (int i=0;i<3;i++) { float y=c.Y-6+i*6, k=c.X+(i==1?-3:3); trait(g,t.texte,1.7f,{{c.X-8,y},{c.X+8,y}}); SolidBrush b(t.texte); g.FillEllipse(&b,k-2.8f,y-2.8f,5.6f,5.6f); }
     if (gPage==0) {
-        ecrire(g,!gMarche?L"Prêt à parler":gSilence?L"Je n'entends pas ton micro":gReglages.actif?L"Ta voix est transformée":L"Ta vraie voix, sans effet",Rf(24,243,412,26),18,t.texte,true,1);
-        ecrire(g,gMarche&&gSilence?L"Il est coupé ou débranché : regarde le bouton du casque et NGENUITY.":gEtat,Rf(40,270,380,38),13,t.doux,false,1,0,true);
+        ecrire(g,!gMarche?L"Prêt à parler":gSilence?L"Je n'entends pas ton micro":gCalib>=0?L"Je me règle sur ta voix":gReglages.actif?L"Ta voix est transformée":L"Ta vraie voix, sans effet",Rf(24,243,412,26),18,t.texte,true,1);
+        ecrire(g,gMarche&&!gSilence&&gCalib>=0?L"Parle normalement, je m'adapte à ton micro : "+std::to_wstring(gCalib)+L" %":gMarche&&gSilence?L"Il est coupé ou débranché : regarde le bouton du casque et NGENUITY."+wstring():gEtat,Rf(40,270,380,38),13,t.doux,false,1,0,true);
         champ(g,Z_MICRO,L"");
         auto carte=[&](int i, bool tenue) {
             auto p=gPlace.find(gVoix[i].id); Rf r=fente(i); if (p!=gPlace.end()) { r.X=p->second.X; r.Y=p->second.Y; }
@@ -557,7 +565,7 @@ void dessiner(Graphics& g) {
             float h=gTire==i?1:gChaud[Z_CUR+i]; halo(g,x,y,22,t.lueur,.5f*h); SolidBrush b(gTheme==1?t.accent:hx(0xFFFFFF)); g.FillEllipse(&b,x-8,y-8,16.f,16.f);
         }
         interrupteur(g,Z_ACTIF,L"Effet activé (coupe pour ta vraie voix)",gReglages.actif);
-        bool m=modifiee(); plat(Z_GARDER,m?L"Enregistrer":L"Enregistré",m); plat(Z_DEFAUT,L"Remettre par défaut",false); plat(Z_NOUVELLE,L"Créer une nouvelle voix",false); plat(Z_EFFACER,L"Supprimer cette voix",false);
+        bool m=modifiee(); plat(Z_GARDER,m?L"Enregistrer":L"Enregistré",m); plat(Z_DEFAUT,L"Remettre par défaut",false); plat(Z_NOUVELLE,L"Créer une nouvelle voix",false); plat(Z_EFFACER,L"Supprimer cette voix",false); plat(Z_RECAL,L"Refaire le calibrage",false);
     }
     if (gListe) {
         Rf c=champListe(gListe); int k=gListe-Z_MICRO, n=(int)table(k).size(), v=std::min(n,VUS); Rf r(c.X,c.Y+c.Height+6,c.Width,v*38+10.f);
@@ -618,6 +626,7 @@ void prendre(int id) {
     case Z_ECOUTE: gEcoutes=!gEcoutes; if (gMarche) demarrer(); break;
     case Z_MAJ: appliquerMaj(); break;
     case Z_AIDE: gPage=2; break;
+    case Z_RECAL: gAppriseOk=false; ecrireIni(L"clean_micro",L""); if (gMarche) demarrer(); gPage=0; break;
     case Z_GARDER: enregistrer(); break;
     case Z_DEFAUT: parDefautVoix(); break;
     case Z_NOUVELLE: garderVoix(); break;
@@ -645,7 +654,7 @@ bool touche(WPARAM k) {
         placer(); int n=(int)gZones.size(), i=-1; for (int j=0;j<n;j++) if (gZones[j].id==gFocus) i=j;
         bool av=GetKeyState(VK_SHIFT)>=0; if (i<0) i=av?2:0; i=(i+(av?1:n-1))%n; gFocus=gZones[i].id; return true;
     }
-    if (k==VK_RETURN||k==VK_SPACE) { if (gFocus&&(gFocus<Z_CUR)) prendre(gFocus); return true; }
+    if (k==VK_RETURN||k==VK_SPACE) { if (gFocus&&(gFocus<Z_CUR||gFocus==Z_RECAL)) prendre(gFocus); return true; }
     if ((k==VK_LEFT||k==VK_RIGHT)&&gFocus>=Z_CUR&&gFocus<Z_CUR+5) { int i=gFocus-Z_CUR; regler(i,gReglages.*CUR[i].val+(k==VK_RIGHT?1:-1)*CUR[i].pas); return true; }
     return false;
 }
@@ -683,7 +692,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_KEYDOWN: if (touche(a)) return 0; break;
     case WM_TIMER: {
         if (gMarche) for (int k=0;k<gNbDev;k++) if (ma_device_get_state(&gDev[k])==ma_device_state_stopped) { arreter(); gSale=true; gEtat=L"Un appareil a été débranché. Rebranche-le, puis relance."; break; }
-        { bool m=gMoteur&&gMoteur->muet>200; if (m!=gSilence) { gSilence=m; gSale=true; } }
+        { bool m=gMoteur&&gMoteur->muet>200; if (m!=gSilence) { gSilence=m; gSale=true; } int k=calibrage(); if (k!=gCalib) { if (k<0&&gCalib>=0&&gMoteur&&gMoteur->clean.appris>=Clean::UTILE) garderAppris(); gCalib=k; gSale=true; } }
         static int n=0; n++;
         if (IsIconic(w)||(GetForegroundWindow()!=w&&n%8)) return 0;      // au repos derrière un jeu
         static int pause=0; if (pause>0) { pause--; return 0; }
