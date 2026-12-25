@@ -9,9 +9,9 @@ self.addEventListener('fetch', e => {
   e.respondWith(
     fetch(req, { cache: 'no-store' })
       .then(res => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req.url.split('?')[0], copy)); }
         return res;
       })
-      .catch(() => caches.match(req).then(r => r || caches.match('./')))
+      .catch(() => caches.match(req.url.split('?')[0]).then(r => r || caches.match('./')))
   );
 });

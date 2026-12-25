@@ -192,3 +192,19 @@ try { officielles = await fetch('voix.json', { cache: 'no-cache' }).then(r => r.
 if (officielles.length) { if (!toutes().some(v => v.id === choix)) choix = officielles[0].id; afficher(); }
 if (navigator.mediaDevices) await appareils(); else probleme = 'Ce navigateur ne donne pas accès au micro. Utilise Chrome ou Edge.';
 textes(); recevoir();
+
+// ---------- mises à jour en direct : toutes les minutes, sans couper la voix
+const FICHIERS = ['voix.json', 'style.css', 'index.html', 'app.js', 'worklet.js'];
+const contenu = () => Promise.all(FICHIERS.map(f => fetch(f + '?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw 0; return r.text(); })));
+let version = await contenu().catch(() => null);
+async function verifier() {
+  const n = await contenu().catch(() => null); if (!n) return;
+  if (!version) { version = n; return; }
+  const change = i => n[i] !== version[i];
+  if (change(0)) try { officielles = JSON.parse(n[0]); if (!toutes().some(v => v.id === choix)) choix = officielles[0].id; envoyer(); afficher(); } catch {}
+  if (change(1)) { const l = document.querySelector('link[rel=stylesheet]'), s = l.cloneNode(); s.href = 'style.css?t=' + Date.now(); s.onload = () => l.remove(); l.after(s); }
+  if (change(2) || change(3) || change(4)) { if (!ctx && !$('boite').open) return location.reload(); $('maj').hidden = false; }
+  version = n;
+}
+$('maj').onclick = () => location.reload();
+setInterval(verifier, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) verifier(); });

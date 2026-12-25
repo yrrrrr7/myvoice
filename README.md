@@ -4,7 +4,7 @@ Modificateur de voix pour micro, installable comme application (Chrome ou Edge s
 
 - Le son est traité sur ton ordinateur. Rien n'est envoyé ni enregistré.
 - Pour Discord et les jeux, installe [VB-CABLE](https://vb-audio.com/Cable/), envoie la voix vers « CABLE Input », puis choisis « CABLE Output » comme micro dans Discord.
-- Chaque nouvelle version arrive toute seule au prochain rechargement.
+- Les nouveautés arrivent toutes seules, environ une à deux minutes après leur publication.
 
 ## Modifier
 
