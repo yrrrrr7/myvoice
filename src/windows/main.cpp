@@ -19,6 +19,7 @@ namespace Gdiplus { using std::min; using std::max; }
 #include <winhttp.h>
 #include <bcrypt.h>
 #include <shobjidl.h>
+#include <shellapi.h>
 #include "../dsp.h"
 #include "version.h"
 #ifndef ATTENTE
@@ -308,7 +309,7 @@ void garderVoix() {
 int persoActive() { int i=choisie(); return i>=0&&gVoix[i].perso?i:-1; }
 
 // ---- mises à jour : un fil à part regarde GitHub toutes les minutes
-const UINT WM_VOIX=WM_APP+1, WM_MAJ=WM_APP+2; bool gMajPrete=false; HANDLE gMutex=0; ULONGLONG gDebut=0;
+const UINT WM_VOIX=WM_APP+1, WM_MAJ=WM_APP+2, WM_QUITTER=WM_APP+3, WM_ICONE=WM_APP+4; bool gMajPrete=false; HANDLE gMutex=0; ULONGLONG gDebut=0;
 bool telecharger(const wchar_t* fichier, std::string& r) {
     r.clear(); bool ok=false; HINTERNET s=WinHttpOpen(L"MyVoice",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,0,0,0); if (!s) return false;
     WinHttpSetTimeouts(s,8000,8000,8000,20000); HINTERNET c=WinHttpConnect(s,HOTE,PORT,0);
@@ -339,12 +340,14 @@ DWORD WINAPI filMaj(void*) {
     }
 }
 void sauver();
+bool cachee() { return IsIconic(gWnd)||!IsWindowVisible(gWnd); }
+void retirerIcone();
 bool lancer(const wstring& exe, const wchar_t* arg) { wstring c=L"\""+exe+L"\" "+arg; STARTUPINFOW s={sizeof s}; PROCESS_INFORMATION p; if (!CreateProcessW(exe.c_str(),&c[0],0,0,0,0,0,0,&s,&p)) return false; CloseHandle(p.hThread); CloseHandle(p.hProcess); return true; }
 void appliquerMaj() {
     wstring m=monChemin(); bool marche=gMarche; DeleteFileW((m+L".old").c_str());
     if (!MoveFileW(m.c_str(),(m+L".old").c_str())) { gMajPrete=false; return; }
     if (!MoveFileW((m+L".new").c_str(),m.c_str())) { MoveFileW((m+L".old").c_str(),m.c_str()); gMajPrete=false; return; }
-    sauver(); arreterAudio(); if (gMutex) CloseHandle(gMutex); gMutex=0; lancer(m,gAuDemarrage&&IsIconic(gWnd)?L"/demarrage":marche?L"/marche":L""); ExitProcess(0);
+    sauver(); retirerIcone(); arreterAudio(); if (gMutex) CloseHandle(gMutex); gMutex=0; lancer(m,IsWindowVisible(gWnd)==0?L"/demarrage":marche?L"/marche":L""); ExitProcess(0);
 }
 
 // ---- installation : une copie dans le dossier de l'utilisateur, des raccourcis, et de quoi désinstaller
@@ -379,7 +382,7 @@ bool installer() {
 }
 void desinstaller() {
     if (MessageBoxW(0,L"Désinstaller My Voice de ce PC ?",L"My Voice",MB_YESNO|MB_ICONQUESTION)!=IDYES) return;
-    HWND w=FindWindowW(L"MyVoice",0); if (w) { SendMessageTimeoutW(w,WM_CLOSE,0,0,SMTO_ABORTIFHUNG,3000,0); Sleep(500); }
+    HWND w=FindWindowW(L"MyVoice",0); if (w) { SendMessageTimeoutW(w,WM_QUITTER,0,0,SMTO_ABORTIFHUNG,3000,0); Sleep(500); }
     DeleteFileW((dossier(CSIDL_DESKTOPDIRECTORY)+L"\\My Voice.lnk").c_str()); DeleteFileW((dossier(CSIDL_PROGRAMS)+L"\\My Voice.lnk").c_str()); RegDeleteKeyW(HKEY_CURRENT_USER,CLE); mettreAuto(false);
     wstring d=cheminInstalle(), dir=dossier(CSIDL_LOCAL_APPDATA)+L"\\MyVoice"; DeleteFileW((d+L".old").c_str()); DeleteFileW((d+L".new").c_str());
     wstring c=L"cmd.exe /c ping -n 3 127.0.0.1 >nul & del \""+d+L"\" & rmdir \""+dir+L"\""; STARTUPINFOW s={sizeof s}; PROCESS_INFORMATION p; if (CreateProcessW(0,&c[0],0,0,0,CREATE_NO_WINDOW,0,0,&s,&p)) { CloseHandle(p.hThread); CloseHandle(p.hProcess); }
@@ -754,10 +757,40 @@ bool avancer() {
     if (gTheme==2&&gAnime) for (auto& f:gNeige) { f.y+=f.v*d; if (f.y>HAUT) { f.y=-6; f.x=(float)(rand()%LARG); } }
     if (gSale) gFigeSale=true; repos=bouge||gSale?0:repos+1; gSale=false; return repos<3;
 }
+// ---- icône en bas à droite : la croix range la fenêtre, la voix continue
+NOTIFYICONDATAW gIcone={}; UINT gBarre=0; wstring gBulle;
+wstring bulle() { int i=choisie(); return !gMarche?L"My Voice : éteint":gSilence?L"My Voice : je n'entends pas ton micro":L"My Voice : "+(gReglages.actif&&i>=0?gVoix[i].nom:wstring(L"ma vraie voix")); }
+void poserIcone() {
+    gIcone.cbSize=sizeof gIcone; gIcone.hWnd=gWnd; gIcone.uID=1; gIcone.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP|NIF_SHOWTIP; gIcone.uCallbackMessage=WM_ICONE;
+    gIcone.hIcon=(HICON)LoadImageW(GetModuleHandleW(0),MAKEINTRESOURCEW(1),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),0);
+    gBulle=bulle(); lstrcpynW(gIcone.szTip,gBulle.c_str(),128); Shell_NotifyIconW(NIM_ADD,&gIcone);
+}
+void retirerIcone() { Shell_NotifyIconW(NIM_DELETE,&gIcone); }
+void suivreIcone() { wstring b=bulle(); if (b==gBulle) return; gBulle=b; gIcone.uFlags=NIF_TIP|NIF_SHOWTIP; lstrcpynW(gIcone.szTip,b.c_str(),128); Shell_NotifyIconW(NIM_MODIFY,&gIcone); }
+void rangerFenetre() {
+    oublierEssai(); gPage=0; fermerListe(); lacher(true); sauver(); ShowWindow(gWnd,SW_HIDE);
+    if (lireIni(L"bulle")!=L"1") {      // expliqué une seule fois
+        ecrireIni(L"bulle",L"1"); gIcone.uFlags=NIF_INFO; gIcone.dwInfoFlags=NIIF_USER; lstrcpynW(gIcone.szInfoTitle,L"My Voice tourne toujours",64); lstrcpynW(gIcone.szInfo,L"Il est ici, en bas à droite. Clic pour l'ouvrir, clic droit pour quitter.",256); Shell_NotifyIconW(NIM_MODIFY,&gIcone);
+    }
+}
+void montrerFenetre() { gSale=true; ShowWindow(gWnd,SW_SHOW); if (IsIconic(gWnd)) ShowWindow(gWnd,SW_RESTORE); SetForegroundWindow(gWnd); }
+void menuIcone() {
+    HMENU m=CreatePopupMenu(), v=CreatePopupMenu(); AppendMenuW(m,MF_STRING,1,L"Ouvrir My Voice"); SetMenuDefaultItem(m,1,0); AppendMenuW(m,MF_STRING,2,gMarche?L"Éteindre ma voix":L"Allumer ma voix");
+    for (int i=0;i<(int)gVoix.size();i++) AppendMenuW(v,MF_STRING|(voixActive(i)?MF_CHECKED:0),100+i,gVoix[i].nom.c_str());
+    AppendMenuW(v,MF_SEPARATOR,0,0); AppendMenuW(v,MF_STRING|(gReglages.actif?0:MF_CHECKED),99,L"Sans config (ma vraie voix)"); AppendMenuW(m,MF_POPUP,(UINT_PTR)v,L"Changer de voix");
+    if (gMajPrete) AppendMenuW(m,MF_STRING,3,L"Mettre à jour"); AppendMenuW(m,MF_SEPARATOR,0,0); AppendMenuW(m,MF_STRING,4,L"Quitter");
+    POINT p; GetCursorPos(&p); SetForegroundWindow(gWnd); int c=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON|TPM_BOTTOMALIGN,p.x,p.y,0,gWnd,0); PostMessageW(gWnd,WM_NULL,0,0); DestroyMenu(m); gSale=true;
+    if (c==1) montrerFenetre(); else if (c==2) prendre(Z_START); else if (c==3) appliquerMaj(); else if (c==4) DestroyWindow(gWnd); else if (c==99) prendre(Z_NORMAL); else if (c>=100&&c<100+(int)gVoix.size()) mettreVoix(c-100);
+}
 LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     float x=GET_X_LPARAM(b)*96.f/gDpi, y=GET_Y_LPARAM(b)*96.f/gDpi;
     if (m==WM_LBUTTONDOWN||m==WM_LBUTTONUP||m==WM_KEYDOWN||m==WM_MOUSEWHEEL||m==WM_MOUSEMOVE||m==WM_SIZE) gSale=true;
+    if (gBarre&&m==gBarre) { poserIcone(); return 0; }      // l'explorateur a redémarré
     switch (m) {
+    case WM_CLOSE: rangerFenetre(); return 0;
+    case WM_QUITTER: DestroyWindow(w); return 0;
+    case WM_ENDSESSION: if (a) sauver(); return 0;
+    case WM_ICONE: if (LOWORD(b)==WM_LBUTTONUP) montrerFenetre(); else if (LOWORD(b)==WM_RBUTTONUP) menuIcone(); return 0;
     case WM_NCHITTEST: { POINT p={GET_X_LPARAM(b),GET_Y_LPARAM(b)}; ScreenToClient(w,&p); if (!gListe&&p.y<S(48)&&!sous(p.x*96.f/gDpi,p.y*96.f/gDpi)) return HTCAPTION; return HTCLIENT; }
     case WM_MOUSEMOVE:
         if (!gSuivi) { TRACKMOUSEEVENT t={sizeof t,TME_LEAVE,w,0}; TrackMouseEvent(&t); gSuivi=true; }
@@ -780,8 +813,8 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
         if (gAttente>0&&--gAttente==0) { if (gMarche) gAttente=0; else attendreMicro(); }
         if (gMarche) for (int k=0;k<gNbDev;k++) if (ma_device_get_state(&gDev[k])==ma_device_state_stopped) { arreter(); gSale=true; gEtat=L"Un appareil a été débranché. Rebranche-le, puis relance."; break; }
         { bool m=gMoteur&&gMoteur->muet>200; if (m!=gSilence) { gSilence=m; gSale=true; } int k=calibrage(); if (k!=gCalib) { if (k<0&&gCalib>=0&&gMoteur&&gMoteur->clean.appris>=Clean::UTILE) garderAppris(); gCalib=k; gSale=true; } }
-        static int n=0; n++;
-        if (IsIconic(w)||(GetForegroundWindow()!=w&&n%8)) return 0;      // au repos derrière un jeu
+        static int n=0; n++; if (n%15==0) suivreIcone();
+        if (cachee()||(GetForegroundWindow()!=w&&n%8)) return 0;      // au repos derrière un jeu
         static int pause=0; if (pause>0) { pause--; return 0; }
         if (avancer()) {       // sur un PC lent, moins d'images plutôt que plus de charge
             LARGE_INTEGER t0,t1,f; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0); rendre(); QueryPerformanceCounter(&t1);
@@ -790,18 +823,18 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
         return 0; }
     case WM_VOIX: { auto* l=(std::vector<Voix>*)b; poserVoix(*l); delete l; return 0; }
     case WM_MAJ: {     // tout de suite si on vient d'ouvrir, sinon un bouton, et jamais deux fois la même toute seule
-        gMajPrete=gSale=true; if ((!gMarche||(gAuDemarrage&&IsIconic(w)))&&GetTickCount64()-gDebut<20000&&_wtoi(lireIni(L"essai").c_str())!=(int)a) { ecrireIni(L"essai",std::to_wstring((int)a)); appliquerMaj(); }
+        gMajPrete=gSale=true; if ((!gMarche||(gAuDemarrage&&cachee()))&&GetTickCount64()-gDebut<20000&&_wtoi(lireIni(L"essai").c_str())!=(int)a) { ecrireIni(L"essai",std::to_wstring((int)a)); appliquerMaj(); }
         return 0; }
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: { PAINTSTRUCT p; HDC h=BeginPaint(w,&p); BitBlt(h,0,0,S(LARG),S(HAUT),gMem,0,0,SRCCOPY); EndPaint(w,&p); return 0; }
-    case WM_DESTROY: sauver(); arreterAudio(); if (gCtxOk) ma_context_uninit(&gCtx); PostQuitMessage(0); return 0;
+    case WM_DESTROY: sauver(); retirerIcone(); arreterAudio(); if (gCtxOk) ma_context_uninit(&gCtx); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(w,m,a,b);
 }
 int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int montrer) {
     if (wcsstr(GetCommandLineW(),L"/desinstaller")) { desinstaller(); return 0; }
     gMutex=CreateMutexW(0,0,L"MyVoice_unique");
-    if (GetLastError()==ERROR_ALREADY_EXISTS) { HWND w=FindWindowW(L"MyVoice",0); if (w) { ShowWindow(w,SW_RESTORE); SetForegroundWindow(w); } return 0; }
+    if (GetLastError()==ERROR_ALREADY_EXISTS) { HWND w=FindWindowW(L"MyVoice",0); if (w) { if (!IsWindowVisible(w)) ShowWindow(w,SW_SHOW); if (IsIconic(w)) ShowWindow(w,SW_RESTORE); SetForegroundWindow(w); } return 0; }
     wstring moi=monChemin(), la=cheminInstalle(); DeleteFileW((moi+L".old").c_str()); DeleteFileW((moi+L".new").c_str());
     if (lstrcmpiW(moi.c_str(),la.c_str())) {
         int q=MessageBoxW(0,L"Installer My Voice sur ce PC ?\n\nTu auras une icône sur le bureau, et les mises à jour se feront toutes seules.",L"My Voice",MB_YESNOCANCEL|MB_ICONQUESTION);
@@ -817,7 +850,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int montrer) {
     gWnd=CreateWindowExW(WS_EX_APPWINDOW,L"MyVoice",L"My Voice",WS_POPUP|WS_SYSMENU|WS_MINIMIZEBOX,(z.left+z.right-l)/2,(z.top+z.bottom-h)/2,l,h,0,0,hi,0);
     DWORD coins=2; DwmSetWindowAttribute(gWnd,33,&coins,sizeof coins);      // coins arrondis (Windows 11)
     ma_backend b=ma_backend_wasapi; gCtxOk=ma_context_init(&b,1,nullptr,&gCtx)==MA_SUCCESS;
-    charger(); gAvant=GetTickCount(); gAuto=lireAuto(); gAuDemarrage=wcsstr(GetCommandLineW(),L"/demarrage")!=0; rendre(); ShowWindow(gWnd,gAuDemarrage?SW_SHOWMINNOACTIVE:montrer); SetTimer(gWnd,1,33,0);
+    charger(); gAvant=GetTickCount(); gAuto=lireAuto(); gAuDemarrage=wcsstr(GetCommandLineW(),L"/demarrage")!=0; rendre(); gBarre=RegisterWindowMessageW(L"TaskbarCreated"); poserIcone(); if (!gAuDemarrage) ShowWindow(gWnd,montrer); SetTimer(gWnd,1,33,0);
     gDebut=GetTickCount64(); if (gAuDemarrage) attendreMicro(); else if (wcsstr(GetCommandLineW(),L"/marche")) demarrer(); CloseHandle(CreateThread(0,0,filMaj,0,0,0));
     MSG m; while (GetMessageW(&m,0,0,0)>0) { TranslateMessage(&m); DispatchMessageW(&m); }
     GdiplusShutdown(gt); return 0;
