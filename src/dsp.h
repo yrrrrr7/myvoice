@@ -80,15 +80,22 @@ struct Basses {
 
 struct Moteur {
     Hauteur hauteur; Config config; Basses basses;
-    double porte=1, gain=1; int maintien=0, phase=0; volatile float niveau=0;
+    double porte=1, gain=1, env=0.03, ampli=1; int maintien=0, phase=0; volatile int muet=0;   // muet : blocs de silence total reçus du micro
+    volatile float niveau=0;
     void traiter(const float* in, float* out, const Reglages& r) {
         double x[BLOC]; for (int i=0;i<BLOC;i++) x[i]=in[i];
+        double brut=rmsDe(x); muet = brut<1e-6 ? std::min(muet+1,1000) : 0;
         if (r.actif) {
-            bool parle = r.bruit<=-60 || 20*std::log10(rmsDe(x)+1e-9)>r.bruit;
+            bool parle = r.bruit<=-60 || 20*std::log10(brut+1e-9)>r.bruit;
             maintien = parle ? 20 : std::max(0,maintien-1);
             double c = maintien?1:0, n = porte+(c-porte)*(maintien?0.7:0.15);
             for (int i=0;i<BLOC;i++) x[i]*=rampe(porte,n,i);
             porte=n;
+            // Même niveau pour toutes les voix : ne bouge que quand on parle, 19 dB de plus au maximum.
+            if (brut>0.003&&maintien==20) env+=(brut-env)*(brut>env?0.25:0.01);
+            double a=std::min(std::max(0.2/std::max(env,1e-4),0.5),9.0);
+            for (int i=0;i<BLOC;i++) x[i]*=rampe(ampli,a,i);
+            ampli=a;
             hauteur.traiter(x,r.hauteur);
             if (r.robot) for (int i=0;i<BLOC;i++) x[i]*=std::sin(2*PI*50*(phase+i)/FREQ)*1.4;
             phase=(phase+BLOC)%FREQ;

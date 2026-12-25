@@ -137,7 +137,7 @@ struct Zone { int id; Rf r; };
 std::vector<Zone> gZones;
 HWND gWnd; wstring gIni, gEtat; int gDpi=96, gTheme=2, gPage=0, gSurvol=0, gFocus=0, gTire=-1, gListe=0, gDefile=0;
 int gChoix[3]={-1,-1,-1};                       // micro, sortie, casque
-bool gSale=true, gFigeSale=true, gMarche=false, gEcoutes=false, gClavier=false, gAnime=true, gSuivi=false;
+bool gSilence=false; bool gSale=true, gFigeSale=true, gMarche=false, gEcoutes=false, gClavier=false, gAnime=true, gSuivi=false;
 float gChaud[Z_MAX]={0}, gLueur=0, gNiv=0, gT=0; DWORD gAvant=0;
 HDC gMem=0; DWORD *gPix=0,*gCouche=0,*gFondPix=0,*gCible=0; int gFondTheme=-1;
 struct Flocon { float x,y,r,v,p; } gNeige[46];
@@ -468,8 +468,8 @@ void dessiner(Graphics& g) {
     if (gPage) trait(g,t.texte,1.9f,{{c.X+2,c.Y-6},{c.X-4,c.Y},{c.X+2,c.Y+6}});
     else for (int i=0;i<3;i++) { float y=c.Y-6+i*6, k=c.X+(i==1?-3:3); trait(g,t.texte,1.7f,{{c.X-8,y},{c.X+8,y}}); SolidBrush b(t.texte); g.FillEllipse(&b,k-2.8f,y-2.8f,5.6f,5.6f); }
     if (gPage==0) {
-        ecrire(g,!gMarche?L"Prêt à parler":gReglages.actif?L"Ta voix est transformée":L"Ta vraie voix, sans effet",Rf(24,243,412,26),18,t.texte,true,1);
-        ecrire(g,gEtat,Rf(40,270,380,38),13,t.doux,false,1,0,true);
+        ecrire(g,!gMarche?L"Prêt à parler":gSilence?L"Je n'entends pas ton micro":gReglages.actif?L"Ta voix est transformée":L"Ta vraie voix, sans effet",Rf(24,243,412,26),18,t.texte,true,1);
+        ecrire(g,gMarche&&gSilence?L"Il est coupé ou débranché : regarde le bouton du casque et NGENUITY.":gEtat,Rf(40,270,380,38),13,t.doux,false,1,0,true);
         champ(g,Z_MICRO,L"");
         for (int i=0;i<(int)gVoix.size();i++) {
             Rf r=zone(Z_VOIX+i); if (!r.Width) r=Rf(24+(i%3)*140,380+(i/3)*72,132,64);
@@ -618,6 +618,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_KEYDOWN: if (touche(a)) return 0; break;
     case WM_TIMER: {
         if (gMarche) for (int k=0;k<gNbDev;k++) if (ma_device_get_state(&gDev[k])==ma_device_state_stopped) { arreter(); gSale=true; gEtat=L"Un appareil a été débranché. Rebranche-le, puis relance."; break; }
+        { bool m=gMoteur&&gMoteur->muet>200; if (m!=gSilence) { gSilence=m; gSale=true; } }
         static int n=0; n++;
         if (IsIconic(w)||(GetForegroundWindow()!=w&&n%8)) return 0;      // au repos derrière un jeu
         static int pause=0; if (pause>0) { pause--; return 0; }
