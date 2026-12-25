@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fr" data-theme="noel">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Voice</title>
+<meta name="description" content="Modificateur de voix pour micro. Le son reste sur ton ordinateur.">
+<meta name="theme-color" content="#17503D">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="decor" aria-hidden="true"></canvas>
+<main>
+  <header>
+    <svg class="logo" viewBox="0 0 26 20" aria-hidden="true"><path d="M2 7v6M9 1v18M16 4v12M23 8v4"/></svg>
+    <h1>My Voice</h1>
+    <button id="installer" class="lien" hidden>Installer</button>
+  </header>
+
+  <section class="scene">
+    <button id="marche" aria-pressed="false" aria-label="Démarrer ou arrêter My Voice">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5v19M14 11a18 18 0 1 0 20 0"/></svg>
+    </button>
+    <h2 id="titre" aria-live="polite">Prêt à parler</h2>
+    <p id="etat">Appuie sur le bouton, puis parle.</p>
+  </section>
+
+  <label class="champ"><span>Micro</span><select id="micro"></select></label>
+
+  <div id="voix" class="grille" role="group" aria-label="Choix de la voix"></div>
+  <button id="brute" class="carte large" aria-pressed="false">Sans config (ma vraie voix)</button>
+
+  <label class="inter"><span>M'entendre dans mon casque</span><input id="retour" type="checkbox" role="switch"></label>
+
+  <details>
+    <summary>Modifier la voix</summary>
+    <div id="curseurs"></div>
+    <div class="actions">
+      <button id="nouvelle" class="btn">Enregistrer comme nouvelle voix</button>
+      <button id="partager" class="btn">Copier le lien de cette voix</button>
+      <button id="remettre" class="btn">Annuler mes changements</button>
+      <button id="supprimer" class="btn" hidden>Supprimer cette voix</button>
+    </div>
+  </details>
+
+  <details>
+    <summary>Sorties audio</summary>
+    <label class="champ"><span>Envoyer vers</span><select id="sortie"></select></label>
+    <label class="champ"><span>Mon casque</span><select id="casque"></select></label>
+    <p class="aide">Pour Discord et les jeux, il faut <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener">VB-CABLE</a> : envoie la voix vers « CABLE Input », puis choisis « CABLE Output » comme micro dans Discord.</p>
+  </details>
+
+  <div class="themes" role="group" aria-label="Thème">
+    <button data-t="sombre">Sombre</button><button data-t="clair">Clair</button><button data-t="noel">Noël</button>
+  </div>
+  <p class="pied">Le son reste sur ton ordinateur, rien n'est envoyé ni enregistré.</p>
+</main>
+
+<dialog id="boite"><form method="dialog">
+  <h3 id="b-titre"></h3><p id="b-texte"></p>
+  <input id="b-nom" maxlength="24" aria-label="Nom de la voix" autocomplete="off">
+  <div class="actions"><button class="btn" value="non" formnovalidate>Annuler</button><button class="btn plein" value="oui" id="b-ok"></button></div>
+</form></dialog>
+<script src="app.js" type="module"></script>
+</body>
+</html>
