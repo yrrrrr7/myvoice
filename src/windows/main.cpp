@@ -85,7 +85,12 @@ void rappelSortie(ma_device* d, void* out, const void*, ma_uint32 n) {
     float* o=(float*)out; File* f=(File*)d->pUserData;
     while (n) { int k=std::min<ma_uint32>(n,BLOC); f->lire(o,k); o+=k; n-=k; }
 }
-void arreterAudio() { while (gNbDev>0) ma_device_uninit(&gDev[--gNbDev]); delete gMoteur; gMoteur=nullptr; }
+Clean* gEnCours=nullptr; wstring gMicroActif, gMicroEnCours;      // calibrage commencé : il reprend où il en était
+void arreterAudio() {
+    while (gNbDev>0) ma_device_uninit(&gDev[--gNbDev]);
+    if (gMoteur&&gMoteur->clean.appris>0&&gMoteur->clean.appris<Clean::UTILE) { if (!gEnCours) gEnCours=new Clean; *gEnCours=gMoteur->clean; gMicroEnCours=gMicroActif; }
+    delete gMoteur; gMoteur=nullptr;
+}
 bool ouvrir(bool micro, ma_device_id* id, File* f, ma_result& err) {
     ma_device_config c=ma_device_config_init(micro?ma_device_type_capture:ma_device_type_playback);
     (micro?c.capture.pDeviceID:c.playback.pDeviceID)=id;
@@ -99,7 +104,7 @@ bool ouvrir(bool micro, ma_device_id* id, File* f, ma_result& err) {
 }
 double gAppris[Clean::M]; bool gAppriseOk=false;
 bool demarrerAudio(Appareil& micro, std::vector<Appareil*> sorties, ma_result& err) {
-    arreterAudio(); gMoteur=new Moteur; if (gAppriseOk) gMoteur->clean.poser(gAppris); gRempli=0; gNbFiles=(int)sorties.size();
+    arreterAudio(); gMoteur=new Moteur; if (gAppriseOk) gMoteur->clean.poser(gAppris); else if (gEnCours&&gMicroEnCours==micro.nom) gMoteur->clean=*gEnCours; gMicroActif=micro.nom; gRempli=0; gNbFiles=(int)sorties.size();
     bool ok=true;
     for (int k=0;k<gNbFiles && ok;k++) { gFiles[k].vider(); ok=ouvrir(false,&sorties[k]->id,&gFiles[k],err); }
     ok = ok && ouvrir(true,&micro.id,nullptr,err);
@@ -626,7 +631,7 @@ void prendre(int id) {
     case Z_ECOUTE: gEcoutes=!gEcoutes; if (gMarche) demarrer(); break;
     case Z_MAJ: appliquerMaj(); break;
     case Z_AIDE: gPage=2; break;
-    case Z_RECAL: gAppriseOk=false; ecrireIni(L"clean_micro",L""); if (gMarche) demarrer(); gPage=0; break;
+    case Z_RECAL: gAppriseOk=false; ecrireIni(L"clean_micro",L""); { bool m=gMarche; arreterAudio(); delete gEnCours; gEnCours=nullptr; if (m) demarrer(); } gPage=0; break;
     case Z_GARDER: enregistrer(); break;
     case Z_DEFAUT: parDefautVoix(); break;
     case Z_NOUVELLE: garderVoix(); break;
