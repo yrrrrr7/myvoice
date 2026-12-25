@@ -126,12 +126,29 @@ void lister() {
 using namespace Gdiplus;
 const int LARG=460; int HAUT=738, gBas=0;      // gBas : hauteur ajoutée par les rangées de voix en plus
 typedef RectF Rf;
-struct Theme { const wchar_t* nom; Color haut,bas,carte,survol,bord,texte,doux,accent,surAccent,lueur,accent2,amb1,amb2; };
+enum { D_RIEN,D_ETOILES,D_NEIGE,D_BULLES,D_LUCIOLES,D_PETALES,D_BRAISES,D_PAILLETTES,D_CODE,D_NEON,D_SOLEIL,D_NOEL,NB_DECORS };
+const wchar_t* DECORS[NB_DECORS]={L"Aucun",L"Étoiles",L"Neige",L"Bulles",L"Lucioles",L"Pétales",L"Braises",L"Paillettes",L"Code",L"Néon",L"Soleil",L"Noël"};
+struct Theme { wstring nom; Color haut,bas,carte,survol,bord,texte,doux,accent,surAccent,lueur,accent2,amb1,amb2; int decor; };
 Color hx(unsigned v, int a=255) { return Color(a,v>>16&255,v>>8&255,v&255); }
-const Theme THEMES[3]={      // accent2 : bas des dégradés ; amb1, amb2 : lumières d'ambiance du fond
- {L"Sombre",hx(0x18181A),hx(0x080809),hx(0x1F1F22),hx(0x2C2C30),hx(0x3A3A3F),hx(0xF5F5F6),hx(0xA6A6AD),hx(0xF1F1F3),hx(0x121214),hx(0xE2E2E6),hx(0xB4B4BB),hx(0x6E6E76),hx(0x55555C)},
- {L"Clair",hx(0xFFFFFF),hx(0xECECEF),hx(0xFFFFFF),hx(0xF3F3F5),hx(0xDADADF),hx(0x18181B),hx(0x5E5E67),hx(0x2E2E33),hx(0xFFFFFF),hx(0x8E8E98),hx(0x0C0C0E),hx(0xD3D3DA),hx(0xC9C9D1)},
- {L"Noël",hx(0x0A1A38),hx(0x1D4470),hx(0x154A38),hx(0x1E6049),hx(0x2F7A5E),hx(0xFFFBF2),hx(0xC9DCEB),hx(0xD9273A),hx(0xFFFFFF),hx(0xFFC857),hx(0xAE1828),hx(0xFFC857),hx(0xFFC857)}};
+const int NB_FIXES=12;      // l'ordre ne change jamais (il est enregistré chez chacun) ; on ajoute à la fin
+const int ORDRE[NB_FIXES]={2,0,1,3,4,5,6,7,8,9,10,11};      // ordre d'affichage : Noël d'abord
+std::vector<Theme> gThemes={      // accent2 : bas des dégradés ; amb1, amb2 : lumières d'ambiance du fond
+ {L"Sombre",hx(0x18181A),hx(0x080809),hx(0x1F1F22),hx(0x2C2C30),hx(0x3A3A3F),hx(0xF5F5F6),hx(0xA6A6AD),hx(0xF1F1F3),hx(0x121214),hx(0xE2E2E6),hx(0xB4B4BB),hx(0x6E6E76),hx(0x55555C),D_ETOILES},
+ {L"Clair",hx(0xFFFFFF),hx(0xECECEF),hx(0xFFFFFF),hx(0xF3F3F5),hx(0xDADADF),hx(0x18181B),hx(0x5E5E67),hx(0x2E2E33),hx(0xFFFFFF),hx(0x8E8E98),hx(0x0C0C0E),hx(0xD3D3DA),hx(0xC9C9D1),D_RIEN},
+ {L"Noël",hx(0x0A1A38),hx(0x1D4470),hx(0x154A38),hx(0x1E6049),hx(0x2F7A5E),hx(0xFFFBF2),hx(0xC9DCEB),hx(0xD9273A),hx(0xFFFFFF),hx(0xFFC857),hx(0xAE1828),hx(0xFFC857),hx(0xFFC857),D_NOEL},
+ {L"Océan",hx(0x0B6A8C),hx(0x04222F),hx(0x0A3B4D),hx(0x115066),hx(0x1E6A82),hx(0xF1FBFD),hx(0xA9D3DD),hx(0x35D6C8),hx(0x04252B),hx(0x7FF0E4),hx(0x159C9A),hx(0x46C6DA),hx(0x0D7F8F),D_BULLES},
+ {L"Forêt",hx(0x16352B),hx(0x081510),hx(0x17352A),hx(0x21493A),hx(0x33604D),hx(0xF3F8EE),hx(0xAFC7B4),hx(0xC9DE6B),hx(0x18230B),hx(0xE6F58A),hx(0x8FAE3C),hx(0x4F8F68),hx(0x2C5B3F),D_LUCIOLES},
+ {L"Coucher de soleil",hx(0x7A2632),hx(0x2B0F14),hx(0x45191E),hx(0x5C2427),hx(0x7C3831),hx(0xFFF5EA),hx(0xF0C0A4),hx(0xFF9A3D),hx(0x2E1005),hx(0xFFC46B),hx(0xE8612E),hx(0xFF8A3D),hx(0xB23A2E),D_SOLEIL},
+ {L"Sakura",hx(0xFFF3F5),hx(0xF9D9E0),hx(0xFFFFFF),hx(0xFFEAEE),hx(0xF0C6CF),hx(0x40202A),hx(0x7F5561),hx(0xD13F67),hx(0xFFFFFF),hx(0xF58CA6),hx(0xB02A50),hx(0xFFC2CF),hx(0xFFD9C9),D_PETALES},
+ {L"Volcan",hx(0x241110),hx(0x0B0504),hx(0x271412),hx(0x3B1D18),hx(0x5A2B20),hx(0xFFF2EA),hx(0xD0A596),hx(0xFF5A1F),hx(0x240800),hx(0xFF8A3A),hx(0xD0310E),hx(0xC23A12),hx(0x7A1F0C),D_BRAISES},
+ {L"Noir et or",hx(0x191611),hx(0x080705),hx(0x1E1A13),hx(0x2C261A),hx(0x4B3F25),hx(0xFBF4E3),hx(0xB9AB8A),hx(0xE6BE62),hx(0x1C1404),hx(0xF6D98C),hx(0xB0842C),hx(0x7D6227),hx(0x54421C),D_PAILLETTES},
+ {L"Néon",hx(0x07131A),hx(0x030608),hx(0x0A1B23),hx(0x0F2B37),hx(0x17485A),hx(0xEFFCFF),hx(0x8FBFCC),hx(0x16E0F5),hx(0x021A1F),hx(0x5CF0FF),hx(0x0A9DB8),hx(0x0C6A80),hx(0x0A4352),D_NEON},
+ {L"Code",hx(0x07120B),hx(0x020503),hx(0x0A1A10),hx(0x112B1A),hx(0x1C4A2C),hx(0xE9FFEF),hx(0x8CC4A0),hx(0x35E06C),hx(0x021A0A),hx(0x6CFF9B),hx(0x149A42),hx(0x135C2E),hx(0x0B3A1C),D_CODE},
+ {L"Arctique",hx(0xDDF0FA),hx(0xF4FAFD),hx(0xFFFFFF),hx(0xE8F4FA),hx(0xBFD9E6),hx(0x12303F),hx(0x4B6B7B),hx(0x1C7FB0),hx(0xFFFFFF),hx(0x6CC4EA),hx(0x125F88),hx(0xFFFFFF),hx(0xB9E0F2),D_NEIGE}};
+// Thèmes créés par l'utilisateur : six couleurs et un décor, le reste est calculé.
+struct Perso { wstring nom; unsigned c[6]; int decor; };      // haut, bas, cartes, boutons, texte, lumières
+const wchar_t* COULEURS[6]={L"Fond en haut",L"Fond en bas",L"Cartes",L"Boutons",L"Texte",L"Lumières"};
+const int MAX_THEMES=6; std::vector<Perso> gPersos; Perso gBrouillon; Theme gEssai; int gEdit=-2, gSlot=0; float gTsl[3]={0,0,0}; bool gCorrige=false, gSaisie=false;      // gEdit : -2 rien, -1 nouveau, sinon le thème modifié
 struct Voix { wstring id, nom; double hauteur=0, config=0, basses=0, volume=0, bruit=-50, clean=0; bool robot=false; int icone=0; bool perso=false; };
 std::vector<Voix> gVoix;
 wstring gId;     // dernière voix choisie, pour départager deux voix identiques
@@ -139,7 +156,7 @@ struct Curseur { const wchar_t *cle,*nom,*unite; double mini,maxi,pas; double Re
 const Curseur CUR[5]={{L"config",L"Effet config",L"%",0,100,5,&Reglages::config},{L"hauteur",L"Hauteur de la voix",L"demi-tons",-12,12,.5,&Reglages::hauteur},
                 {L"basses",L"Basses",L"dB",-12,12,.5,&Reglages::basses},{L"volume",L"Volume",L"dB",-20,20,.5,&Reglages::volume},
                 {L"bruit",L"Coupe-bruit",L"dB",-60,-20,1,&Reglages::bruit}};
-enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_AIDE=15,Z_GARDER=16,Z_EFFACER,Z_NOUVELLE,Z_DEFAUT,Z_VOIX=20,Z_CUR=40,Z_RECAL=46,Z_AUTO,Z_ITEM=50,Z_MAX=150 };
+enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_AIDE=15,Z_GARDER=16,Z_EFFACER,Z_NOUVELLE,Z_DEFAUT,Z_VOIX=20,Z_CUR=40,Z_RECAL=46,Z_AUTO,Z_ITEM=50,Z_TH=150,Z_MODIF=170,Z_SLOT=180,Z_DEC=186,Z_RAPIDE=200,Z_CARRE=212,Z_TEINTE,Z_NOMT,Z_TGARDER,Z_TANNULER,Z_TSUPPR,Z_CREER,Z_THEMES,Z_MAX=220 };
 struct Zone { int id; Rf r; };
 std::vector<Zone> gZones;
 HWND gWnd; wstring gIni, gEtat; int gDpi=96, gTheme=2, gPage=0, gSurvol=0, gFocus=0, gTire=-1, gListe=0, gDefile=0;
@@ -148,7 +165,10 @@ bool gSilence=false; int gCalib=-1; bool gSale=true, gFigeSale=true, gMarche=fal
 float gChaud[Z_MAX]={0}, gLueur=0, gNiv=0, gT=0; DWORD gAvant=0;
 HDC gMem=0; DWORD *gPix=0,*gCouche=0,*gFondPix=0,*gCible=0; int gFondTheme=-1;
 struct Flocon { float x,y,r,v,p; } gNeige[46];
-const Theme& T() { return THEMES[gTheme]; }
+const Theme& T() { return gEdit>-2?gEssai:gThemes[gTheme]; }
+bool noel() { return T().decor==D_NOEL; }
+bool clairT() { Color c=T().texte; return c.GetR()*299+c.GetG()*587+c.GetB()*114<128000; }      // fond clair : ombres douces, encre foncée
+bool decorVit() { return gAnime&&T().decor>D_ETOILES; }
 int S(int v) { return MulDiv(v,gDpi,96); }
 std::vector<Appareil>& table(int k) { return k==0?gMicros:gSorties; }
 wstring nomChoix(int k) { auto& v=table(k); int i=gChoix[k]; return i>=0&&i<(int)v.size()?v[i].nom:L""; }
@@ -199,13 +219,49 @@ void appareils(const wstring& mic, const wstring& sor, const wstring& cas) {
     if (gChoix[1]<0) gChoix[1]=gChoix[2];
     majEtat();
 }
+unsigned val(Color c) { return c.GetR()<<16|c.GetG()<<8|c.GetB(); }
+double lumi(unsigned c) { double r=0; const double k[3]={.0722,.7152,.2126}; for (int i=0;i<3;i++) { double v=(c>>(8*i)&255)/255.; r+=k[i]*(v<=.04045?v/12.92:std::pow((v+.055)/1.055,2.4)); } return r; }
+double contraste(unsigned a, unsigned b) { double x=lumi(a), y=lumi(b); return (std::max(x,y)+.05)/(std::min(x,y)+.05); }
+unsigned melU(unsigned a, unsigned b, float t) { return val(mel(hx(a),hx(b),t)); }
+Theme deriver(const Perso& p) {      // le texte reste lisible quelles que soient les couleurs choisies
+    unsigned h=p.c[0], b=p.c[1], k=p.c[2], x=p.c[4]; gCorrige=false;
+    auto pire=[&](unsigned t){ return std::min(contraste(t,h),std::min(contraste(t,b),contraste(t,k))); };
+    for (int i=0;i<20&&std::max(pire(0),pire(0xFFFFFF))<5;i++) { b=melU(b,h,.12f); k=melU(k,h,.12f); gCorrige=true; }
+    if (std::max(pire(0),pire(0xFFFFFF))<4.5) { unsigned v=lumi(h)>.18?0xFFFFFF:0; for (int i=0;i<20&&std::max(pire(0),pire(0xFFFFFF))<4.5;i++) { h=melU(h,v,.1f); b=melU(b,v,.1f); k=melU(k,v,.1f); } }
+    unsigned v=pire(0)>pire(0xFFFFFF)?0:0xFFFFFF; for (int i=0;i<24&&pire(x)<4.5;i++) { x=melU(x,v,.15f); gCorrige=true; }
+    bool cl=lumi(k)>.3; unsigned o=cl?0:0xFFFFFF, a=p.c[3], l=p.c[5], d=x; for (int i=0;i<8;i++) { unsigned e=melU(d,h,.06f); if (pire(e)<4.5) break; d=e; }
+    unsigned a2=melU(a,0,.2f), sa=std::min(contraste(0x0E0E10,a),contraste(0x0E0E10,a2))>=std::min(contraste(0xFFFFFF,a),contraste(0xFFFFFF,a2))?0x0E0E10:0xFFFFFF;
+    return {p.nom,hx(h),hx(b),hx(k),hx(melU(k,o,cl?.06f:.09f)),hx(melU(k,o,cl?.16f:.2f)),hx(x),hx(d),hx(a),hx(sa),hx(l),hx(a2),hx(l),hx(a),p.decor};
+}
+void garderTheme() { ecrireIni(L"theme",gTheme<NB_FIXES?std::to_wstring(gTheme):L"c"+std::to_wstring(gTheme-NB_FIXES)); }
+void refaireThemes() { gThemes.resize(NB_FIXES); for (auto& p:gPersos) gThemes.push_back(deriver(p)); }
+void garderPersoThemes() {
+    for (int i=0;i<MAX_THEMES;i++) { wchar_t k[16], t[160]=L""; swprintf(k,16,L"theme%d",i+1); if (i<(int)gPersos.size()) { auto& p=gPersos[i]; swprintf(t,160,L"%06x|%06x|%06x|%06x|%06x|%06x|%d|%ls",p.c[0],p.c[1],p.c[2],p.c[3],p.c[4],p.c[5],p.decor,p.nom.c_str()); } WritePrivateProfileStringW(L"MaVoix",k,*t?t:0,gIni.c_str()); }
+}
+void lireThemes() {
+    gPersos.clear(); for (int i=1;i<=MAX_THEMES;i++) { wchar_t k[16]; swprintf(k,16,L"theme%d",i); wstring t=lireIni(k); Perso p; int n=0; if (swscanf(t.c_str(),L"%x|%x|%x|%x|%x|%x|%d|%n",&p.c[0],&p.c[1],&p.c[2],&p.c[3],&p.c[4],&p.c[5],&p.decor,&n)<7||n<=0) continue;
+        for (auto& c:p.c) c&=0xFFFFFF; if (p.decor<0||p.decor>=NB_DECORS) p.decor=0; p.nom=t.substr(std::min<size_t>(n,t.size()),18); if (p.nom.empty()) p.nom=L"Mon thème"; gPersos.push_back(p); }
+    refaireThemes(); wstring t=lireIni(L"theme"); if (t.empty()) return; int v=t[0]==L'c'?NB_FIXES+_wtoi(t.c_str()+1):_wtoi(t.c_str()); gTheme=v>=0&&v<(int)gThemes.size()?v:2;
+}
+void versTsl(unsigned c) {      // garde la teinte quand la couleur est grise
+    float r=(c>>16&255)/255.f, g=(c>>8&255)/255.f, b=(c&255)/255.f, M=std::max(r,std::max(g,b)), m=std::min(r,std::min(g,b)), d=M-m; gTsl[2]=M; gTsl[1]=M>0?d/M:0;
+    if (d>0) { float h=M==r?(g-b)/d:M==g?2+(b-r)/d:4+(r-g)/d; gTsl[0]=h<0?h+6:h; }
+}
+unsigned teinte(float h, float s, float v) { auto f=[&](float n){ float k=std::fmod(n+h,6.f); return (unsigned)(255*(v-v*s*std::max(0.f,std::min(1.f,std::min(k,4-k))))+.5f); }; return f(5)<<16|f(3)<<8|f(1); }
+void essayer() { gEssai=deriver(gBrouillon); gFondTheme=-1; gSale=true; }
+void choisirSlot(int i) { gSlot=i; versTsl(gBrouillon.c[i]); }
+void editer(int i) {      // nouveau : on part des couleurs du thème affiché
+    if (i<0) { auto& t=gThemes[gTheme]; gBrouillon={L"Mon thème",{val(t.haut),val(t.bas),val(t.carte),val(t.accent),val(t.texte),val(t.lueur)},t.decor}; if (!gPersos.empty()) gBrouillon.nom+=L" "+std::to_wstring(gPersos.size()+1); } else { gBrouillon=gPersos[i]; gTheme=NB_FIXES+i; }
+    gEdit=i<0?-1:i; gSaisie=false; choisirSlot(3); gPage=4; essayer();
+}
+void oublierTheme() { gSaisie=false; if (gEdit==-2) return; gEdit=-2; gFondTheme=-1; gSale=true; }      // pas enregistré : retour au thème d'avant
 void charger() {
     appareils(lireIni(L"micro"),lireIni(L"sortie"),lireIni(L"casque"));
-    gReglages.actif=lireIni(L"actif")!=L"0"; wstring t=lireIni(L"theme"); if (!t.empty()) gTheme=std::min(2,std::max(0,_wtoi(t.c_str())));
+    gReglages.actif=lireIni(L"actif")!=L"0"; lireThemes();
 }
 void sauver() {
     ecrireIni(L"micro",nomChoix(0)); ecrireIni(L"sortie",nomChoix(1)); ecrireIni(L"casque",nomChoix(2));
-    ecrireIni(L"actif",gReglages.actif?L"1":L"0"); ecrireIni(L"theme",std::to_wstring(gTheme)); ecrireIni(L"voix",gId);
+    ecrireIni(L"actif",gReglages.actif?L"1":L"0"); garderTheme(); ecrireIni(L"voix",gId);
 }
 // Réglages enregistrés par l'utilisateur, voix par voix. Sans entrée, la voix garde ses valeurs d'origine.
 typedef std::array<double,5> Valeurs; std::map<wstring,Valeurs> gMods;
@@ -395,16 +451,24 @@ const int VUS=6;
 void placer() {
     gZones.clear();
     auto z=[](int id,float x,float y,float l,float h){ gZones.push_back({id,Rf(x,y,l,h)}); };
-    z(Z_FERMER,418,9,30,30); z(Z_REDUIRE,384,9,30,30); z(Z_REGLAGES,340,9,30,30); if (gMajPrete) z(Z_MAJ,204,9,124,30);
+    z(Z_FERMER,418,9,30,30); z(Z_REDUIRE,384,9,30,30); z(Z_REGLAGES,340,9,30,30); if (gMajPrete&&gPage<3) z(Z_MAJ,gPage?204:138,9,gPage?124:102,30);
     if (gListe) {
         gZones.clear(); Rf c=champListe(gListe); int n=(int)table(gListe-Z_MICRO).size();
         for (int i=0;i<std::min(n,VUS);i++) z(Z_ITEM+i+gDefile,c.X+5,c.Y+c.Height+11+i*38,c.Width-10,38);
         return;
     }
+    if (gPage<3) {} else if (gPage==3) {
+        z(Z_CREER,24,73,412,38);
+        for (int k=0;k<(int)gThemes.size();k++) { float x=24+(k%3)*140, y=121+(k/3)*102; if (k>=NB_FIXES) z(Z_MODIF+k-NB_FIXES,x+102,y+5,25,25); z(Z_TH+(k<NB_FIXES?ORDRE[k]:k),x,y,132,95); }
+    } else {
+        z(Z_NOMT,24,152,412,34); for (int i=0;i<6;i++) z(Z_SLOT+i,24+(i%3)*140,196+(i/3)*40,132,34); z(Z_CARRE,24,280,412,130); z(Z_TEINTE,24,420,412,22);
+        for (int i=0;i<12;i++) z(Z_RAPIDE+i,24+i*34.9f,450,28,24); for (int i=0;i<NB_DECORS;i++) z(Z_DEC+i,24+(i%4)*104.f,502+(i/4)*34,100,28);
+        z(Z_TGARDER,24,626,202,40); z(Z_TANNULER,234,626,202,40); if (gEdit>=0) z(Z_TSUPPR,24,674,412,34);
+    }
     if (gPage==0) {
-        z(Z_START,172,98,116,116); z(Z_MICRO,24,322,412,42);
+        z(Z_THEMES,246,9,86,30); z(Z_START,172,98,116,116); z(Z_MICRO,24,322,412,42);
         for (int i=0;i<(int)gVoix.size();i++) z(Z_VOIX+i,24+(i%3)*140,380+(i/3)*72,132,64);
-        z(Z_NORMAL,24,524+gBas,412,42); z(Z_ECOUTE,24,578+gBas,412,36); for (int i=0;i<3;i++) z(Z_THEME+(i+2)%3,28+i*136,680+gBas,132,34); z(Z_AIDE,24,624+gBas,412,40);
+        z(Z_NORMAL,24,524+gBas,412,42); z(Z_ECOUTE,24,578+gBas,412,36); z(Z_AIDE,24,624+gBas,412,40);
     } else if (gPage==1) {
         z(Z_SORTIE,24,108,412,42); z(Z_CASQUE,24,182,412,42);
         for (int i=0;i<5;i++) z(Z_CUR+i,24,244+i*61,412,50);
@@ -457,7 +521,7 @@ void interrupteur(Graphics& g, int id, const wchar_t* t, bool on) {
     Rf s(r.GetRight()-46,r.Y+r.Height/2-12,44,24); boite(g,s,24,on?T().accent:mel(T().carte,T().survol,gChaud[id]),on?T().accent:T().doux);
     SolidBrush b(on?T().surAccent:T().doux); g.FillEllipse(&b,on?s.X+23:s.X+4,s.Y+4,16.f,16.f);
 }
-void ombre(Graphics& g, Rf r, float d) { if (gTheme!=1) return; for (int k=4;k>0;k--) { Rf o=r; o.Offset(0,3); o.Inflate(k*1.5f,k*1.5f); boite(g,o,d+k*3.f,Color(9,20,20,28),Color(0,0,0,0)); } }
+void ombre(Graphics& g, Rf r, float d) { if (!clairT()) return; for (int k=4;k>0;k--) { Rf o=r; o.Offset(0,3); o.Inflate(k*1.5f,k*1.5f); boite(g,o,d+k*3.f,Color(9,20,20,28),Color(0,0,0,0)); } }
 void plein(Graphics& g, Rf r, float d) { GraphicsPath p; arrondi(p,r,d); LinearGradientBrush b(PointF(0,r.Y-1),PointF(0,r.GetBottom()+1),T().accent,T().accent2); g.FillPath(&b,&p); Pen n(mel(T().accent,hx(0xFFFFFF),.28f),1); g.DrawPath(&n,&p); }
 void neigeSur(Graphics& g, Rf r, int graine);
 void champ(Graphics& g, int id, const wchar_t* titre) {
@@ -493,18 +557,84 @@ void bonhomme(Graphics& g, float x, float y, float h) {
     Color n=hx(0x1A1F2B); rond(g,n,x-h*.06f,y-h*.66f,h*.022f,h*.022f); rond(g,n,x+h*.06f,y-h*.66f,h*.022f,h*.022f); PointF c[3]={{x,y-h*.62f},{x+h*.17f,y-h*.58f},{x,y-h*.57f}}; SolidBrush o(hx(0xFF8A2B)); g.FillPolygon(&o,c,3);
     SolidBrush k(n); g.FillRectangle(&k,x-h*.18f,y-h*.79f,h*.36f,h*.04f); g.FillRectangle(&k,x-h*.11f,y-h,h*.22f,h*.22f); SolidBrush q(hx(0xD9273A)); g.FillRectangle(&q,x-h*.11f,y-h*.84f,h*.22f,h*.045f);
 }
+void sol(Graphics& g, float y0, float creux, Color haut, Color bas) { PointF p[7]={{-5,y0+4},{70,y0-creux},{130,y0+2},{230,y0+creux},{330,y0+2},{390,y0-creux},{465,y0+4}}; GraphicsPath q; q.AddBeziers(p,7); q.AddLine(PointF(465,y0),PointF(465,HAUT+5.f)); q.AddLine(PointF(465,HAUT+5.f),PointF(-5,HAUT+5.f)); q.CloseFigure(); LinearGradientBrush b(PointF(0,y0-creux-2),PointF(0,HAUT+6.f),haut,bas); g.FillPath(&b,&q); }
 void decorNoel(Graphics& g) {
     for (int k=0;k<60;k++) { float a=(k*37%100)/100.f; halo(g,(float)(k*97%LARG),(float)((k*151+30)%(gPage?HAUT:235)),1.4f+a*1.7f,hx(0xFFFFFF),.25f+.5f*a); }
-    auto sol=[&](float y0, float creux, Color haut, Color bas){ PointF p[7]={{-5,y0+4},{70,y0-creux},{130,y0+2},{230,y0+creux},{330,y0+2},{390,y0-creux},{465,y0+4}}; GraphicsPath q; q.AddBeziers(p,7); q.AddLine(PointF(465,y0),PointF(465,HAUT+5.f)); q.AddLine(PointF(465,HAUT+5.f),PointF(-5,HAUT+5.f)); q.CloseFigure(); LinearGradientBrush b(PointF(0,y0-creux-2),PointF(0,HAUT+6.f),haut,bas); g.FillPath(&b,&q); };
     if (gPage==0) {
         halo(g,398,112,90,hx(0xFFF1C9),.45f); rond(g,hx(0xFFF6DC),398,112,21,21); rond(g,hx(0xEFE0B8),391,107,4.5f,4); rond(g,hx(0xEFE0B8),404,117,3.5f,3); rond(g,hx(0xEFE0B8),402,102,2.5f,2.2f);
         for (int k=0;k<9;k++) sapinLoin(g,k*58-6.f,232.f+(k%2)*4,34.f+(k*7%5)*5);
-        sol(236,9,hx(0x33608C),hx(0x122C4E)); sapin(g,42,246,112,true); sapin(g,96,240,64,false); sapin(g,424,246,96,true); sapin(g,374,240,58,false);
+        bool v=gEdit==-2&&gTheme==2; auto& t=T(); sol(g,236,9,v?hx(0x33608C):mel(t.haut,t.bas,.6f),v?hx(0x122C4E):t.bas); sapin(g,42,246,112,true); sapin(g,96,240,64,false); sapin(g,424,246,96,true); sapin(g,374,240,58,false);
         cadeau(g,62,250,17,0xD9273A,0xFFD76A); cadeau(g,81,252,13,0x2F9E6E,0xFFFFFF); bonhomme(g,350,250,46);
-    } else { float b=(float)HAUT; sol(b-44,8,hx(0x4B7BA8),hx(0x1D4470)); if (gPage==2||gBas>0) { sapin(g,40,b-12,gPage==1?66:92,true); sapin(g,88,b-10,gPage==1?42:56,false); sapin(g,424,b-12,gPage==1?60:84,true); } cadeau(g,366,b-8,17,0xD9273A,0xFFD76A); cadeau(g,386,b-6,13,0x2F9E6E,0xFFFFFF); }
+    } else { float b=(float)HAUT; bool v=gEdit==-2&&gTheme==2; auto& t=T(); sol(g,b-44,8,v?hx(0x4B7BA8):mel(t.bas,t.haut,.5f),v?hx(0x1D4470):t.bas); if (HAUT>=800||gPage==2) { sapin(g,40,b-12,gPage==1?66:92,true); sapin(g,88,b-10,gPage==1?42:56,false); sapin(g,424,b-12,gPage==1?60:84,true); } cadeau(g,366,b-8,17,0xD9273A,0xFFD76A); cadeau(g,386,b-6,13,0x2F9E6E,0xFFFFFF); }
+}
+// ---- les autres décors : tout est dessiné avec les couleurs du thème, donc ils marchent aussi dans les thèmes perso
+void polygone(Graphics& g, Color c, std::initializer_list<PointF> p) { SolidBrush b(c); g.FillPolygon(&b,p.begin(),(INT)p.size()); }
+void sapinPlat(Graphics& g, Color c, float x, float y, float h) { SolidBrush b(c); for (int k=0;k<4;k++) { float l=h*(.11f+.055f*k), t=y-h+k*h*.21f; PointF p[3]={{x,t},{x-l,t+h*.4f},{x+l,t+h*.4f}}; g.FillPolygon(&b,p,3); } }
+void fleur(Graphics& g, float x, float y, float r, Color c, Color coeur) { SolidBrush b(c); for (int k=0;k<5;k++) { float a=k*1.2566f+x; g.FillEllipse(&b,x+r*.62f*std::cos(a)-r*.5f,y+r*.62f*std::sin(a)-r*.5f,r,r); } rond(g,coeur,x,y,r*.24f,r*.24f); }
+void decorFond(Graphics& g) {
+    auto& t=T(); int d=t.decor; bool c=clairT(); Color nuit=c?mel(t.haut,t.accent,.22f):mel(t.haut,hx(0),.45f), blanc=hx(0xFFFFFF), terre=c?mel(t.haut,t.accent,.16f):mel(nuit,hx(0),.3f);
+    if (d==D_ETOILES||(d==D_LUCIOLES&&!c)||d==D_NEON) for (int k=0;k<46;k++) { float a=(k*37%100)/100.f; halo(g,(float)(k*97%LARG),(float)((k*151+40)%(d==D_ETOILES?HAUT:225)),1.6f+a*1.6f,c?t.accent:blanc,.10f+.30f*a); }
+    if (gPage) return;
+    if (d==D_NEIGE) {      // montagnes enneigées
+        Color a=mel(t.haut,t.accent,c?.22f:.18f), b=mel(t.haut,t.accent,c?.38f:.32f), n=mel(blanc,t.haut,c?0:.25f);
+        polygone(g,a,{{-10,250},{60,128},{112,196},{150,150},{232,250}}); polygone(g,a,{{250,250},{330,140},{368,186},{420,118},{480,210},{480,250}});
+        polygone(g,n,{{60,128},{38,166},{50,160},{60,170},{72,158},{86,162}}); polygone(g,n,{{420,118},{396,151},{408,147},{419,157},{431,146},{446,153}}); polygone(g,n,{{330,140},{312,165},{322,161},{331,169},{346,160}});
+        polygone(g,b,{{-10,254},{20,190},{92,254}}); polygone(g,b,{{372,254},{446,184},{480,214},{480,254}}); sol(g,240,8,mel(t.haut,blanc,c?.75f:.22f),t.bas);
+    } else if (d==D_BULLES) {      // rayons, fond marin, algues et coraux
+        for (int k=0;k<5;k++) { float x=40+k*98.f, l=16+(k*13%22); SolidBrush b(Color(c?30:15,255,255,255)); PointF p[4]={{x,0},{x+l,0},{x+l+60-k*32.f,262},{x-l+30-k*32.f,262}}; g.FillPolygon(&b,p,4); }
+        Color loin=mel(t.haut,nuit,.5f), pres=mel(t.bas,t.haut,.25f); polygone(g,loin,{{-5,260},{-5,206},{30,196},{62,220},{104,232},{130,260}}); polygone(g,loin,{{332,260},{360,226},{398,214},{432,190},{465,200},{465,260}}); sol(g,240,9,pres,t.bas);
+        for (int k=0;k<9;k++) { float x=k<5?14+k*17.f:382+(k-5)*18.f, h=40+(k*29%46); Pen n(mel(t.accent,nuit,.35f+(k%3)*.12f),5-(k%2)*1.2f); n.SetStartCap(LineCapRound); n.SetEndCap(LineCapRound); g.DrawBezier(&n,x,250.f,x+12,250-h*.35f,x-12,250-h*.65f,x+5,250-h); }
+        Color co=mel(hx(0xFF7A5C),t.haut,.12f); Pen n(co,6); n.SetStartCap(LineCapRound); n.SetEndCap(LineCapRound); g.DrawBezier(&n,104.f,252.f,104.f,236.f,96.f,232.f,95.f,220.f); g.DrawBezier(&n,104.f,246.f,110.f,238.f,117.f,236.f,118.f,226.f); g.DrawLine(&n,104,250,105,216); g.DrawLine(&n,362,252,360,232); g.DrawLine(&n,361,244,370,234);
+    } else if (d==D_LUCIOLES) {      // forêt en trois plans
+        halo(g,392,104,96,mel(t.lueur,blanc,.5f),.4f); rond(g,mel(t.lueur,blanc,.65f),392,104,19,19); if (!c) rond(g,mel(t.haut,mel(t.lueur,blanc,.5f),.16f),400,99,16.5f,16.5f);
+        for (int k=0;k<13;k++) sapinPlat(g,mel(t.haut,t.lueur,.13f),k*38-4.f,240.f,62.f+(k*31%5)*9); for (int k=0;k<10;k++) if (k<4||k>5) sapinPlat(g,mel(t.haut,nuit,.35f),k*52-8.f,248.f,84.f+(k*17%4)*13);
+        for (float x:{8.f,62.f,402.f,452.f}) sapinPlat(g,c?mel(t.haut,t.accent,.42f):terre,x,258,128+std::fmod(x,31.f)); sol(g,242,8,terre,t.bas);
+    } else if (d==D_PETALES) {      // branches de cerisier
+        Color bois=c?hx(0x7A4B45):mel(hx(0x8A5A50),t.haut,.2f), f1=mel(t.lueur,blanc,.45f), f2=mel(t.lueur,blanc,.15f), co=mel(t.accent,hx(0xFFD27A),.35f);
+        auto br=[&](float e, PointF a, PointF b, PointF q, PointF z){ Pen n(bois,e); n.SetStartCap(LineCapRound); n.SetEndCap(LineCapRound); g.DrawBezier(&n,a,b,q,z); };
+        br(8,{470,84},{430,92},{400,100},{366,86}); br(4.5f,{366,86},{346,80},{338,92},{318,86}); br(4,{410,95},{398,116},{380,120},{372,140}); br(3.5f,{438,90},{430,122},{436,140},{420,164}); br(7,{-10,196},{24,184},{50,196},{84,176}); br(3.5f,{84,176},{100,168},{108,172},{120,160}); br(3.5f,{36,188},{42,166},{56,158},{58,140});
+        const float F[26][3]={{452,86,11},{432,100,9},{416,84,12},{398,100,10},{382,84,11},{362,94,9},{348,80,11},{330,92,9},{316,82,10},{400,116,10},{386,122,8},{374,138,11},{432,122,10},{436,142,8},{420,162,11},{448,108,8},{8,188,11},{26,196,9},{40,180,11},{58,194,9},{74,176,11},{92,176,8},{106,166,10},{122,158,10},{46,160,9},{58,140,11}};
+        for (int k=0;k<26;k++) fleur(g,F[k][0],F[k][1],F[k][2],k%3?f1:f2,co);
+    } else if (d==D_BRAISES) {      // volcan
+        Color r1=c?mel(t.haut,t.accent,.3f):mel(t.haut,hx(0),.35f), r2=mel(t.haut,t.accent,.07f); halo(g,72,150,120,t.accent,.55f); halo(g,400,176,80,t.accent,.3f);
+        polygone(g,r2,{{290,260},{376,184},{390,188},{404,182},{480,246},{480,260}}); polygone(g,r1,{{-60,262},{46,150},{60,157},{76,154},{94,149},{196,262}});
+        auto lave=[&](std::initializer_list<PointF> p, float e){ Pen a(hx(0xFF5A1F),e), b(hx(0xFFC25A),e*.4f); for (Pen* q:{&a,&b}) { q->SetStartCap(LineCapRound); q->SetEndCap(LineCapRound); q->SetLineJoin(LineJoinRound); g.DrawCurve(q,p.begin(),(INT)p.size()); } };
+        lave({{70,156},{66,176},{78,194},{70,214},{82,240}},5); lave({{86,153},{98,172},{106,186},{122,206}},3.6f); lave({{54,155},{44,172},{38,186}},3.2f); lave({{390,188},{388,204},{396,220}},3); halo(g,70,152,34,hx(0xFFB04A),.9f); halo(g,390,186,18,hx(0xFFB04A),.7f);
+        sol(g,246,5,terre,t.bas);
+    } else if (d==D_PAILLETTES) {      // rayons art déco autour du bouton
+        for (int k=0;k<24;k++) { float a=(k+.5f)*15*(float)PI/180, r=k%2?150.f:190.f; Pen n(alpha(t.accent,k%2?.10f:.17f),1.2f); g.DrawLine(&n,230+96*std::cos(a),156+96*std::sin(a),230+r*std::cos(a),156+r*std::sin(a)); }
+        for (int k=0;k<3;k++) { float r=100+k*7.f; Pen n(alpha(t.accent,.26f-k*.07f),1); g.DrawEllipse(&n,230-r,156-r,2*r,2*r); }
+        for (float q:{-1.f,1.f}) for (int k=0;k<4;k++) { Pen n(alpha(t.accent,.34f-k*.07f),1.3f); float x=230+q*(214-k*11), y=90+k*11.f; PointF p[3]={{x,250.f-k*11},{x,y},{x-q*34,y}}; g.DrawLines(&n,p,3); }
+    } else if (d==D_NEON) {      // soleil rayé et horizon
+        GraphicsPath p; p.AddEllipse(Rf(124,64,212,212)); Region z(Rf(0,0,LARG,236)); for (int k=0;k<6;k++) z.Exclude(Rf(100,170+k*12.f,260,2.5f+k*.9f)); g.SetClip(&z); LinearGradientBrush b(PointF(0,60),PointF(0,240),hx(0xFFC04A),hx(0xFF3B5C)); if (!c) halo(g,230,170,170,hx(0xFF5A5A),.3f); g.FillPath(&b,&p); g.ResetClip();
+        LinearGradientBrush s(PointF(0,235),PointF(0,340),mel(t.haut,hx(0),c?.08f:.55f),t.haut); g.FillRectangle(&s,0,236,LARG,103); Pen n(t.lueur,2); g.DrawLine(&n,0,236,LARG,236);
+    } else if (d==D_SOLEIL) {      // soleil sur la mer
+        LinearGradientBrush ciel(PointF(0,-1),PointF(0,238),Color(0,255,150,70),hx(c?0xFFC890:0xF0803C,c?170:190)); g.FillRectangle(&ciel,0,0,LARG,236); halo(g,230,200,230,hx(0xFFC46B),.55f); rond(g,hx(0xFFD98A),230,190,104,104);
+        for (int k=0;k<5;k++) { float x=(float)((k*131+20)%420), y=92+(k*37%80); SolidBrush b(hx(0xFFE2B8,52)); GraphicsPath q; arrondi(q,Rf(x-40,y,92+(k%3)*24.f,7),7); arrondi(q,Rf(x-16,y-6,50,7),7); g.FillPath(&b,&q); }
+        LinearGradientBrush mer(PointF(0,235),PointF(0,HAUT+6.f),c?mel(t.haut,hx(0xFFB070),.35f):mel(hx(0x9A3526),t.haut,.5f),t.bas); g.FillRectangle(&mer,0,236,LARG,HAUT); polygone(g,mel(t.haut,hx(0),.4f),{{-5,238},{-5,206},{26,196},{58,214},{94,222},{128,238}}); polygone(g,mel(t.haut,hx(0),.4f),{{344,238},{384,218},{420,208},{465,188},{465,238}});
+    }
+}
+void decorVivant(Graphics& g) {      // ce qui bouge, derrière les cartes
+    auto& t=T(); int d=t.decor; bool c=clairT();
+    if (d==D_NEIGE) { SolidBrush b(c?alpha(t.lueur,.6f):hx(0xFFFFFF,170)); for (auto& f:gNeige) g.FillEllipse(&b,f.x+6*std::sin(f.p+f.y*.02f),f.y,f.r*2.2f,f.r*2.2f); }
+    else if (d==D_BULLES) {
+        if (gPage==0) for (int k=0;k<4;k++) { float v=16+k*7.f, s=k%2?-1.f:1.f, q=std::fmod(gT*v+k*170,540.f)-40, x=s>0?q:LARG-q, y=84+k*37+5*std::sin(gT*1.3f+k), e=8.f+(k*5%7); Color f=mel(k%2?hx(0xFFB45C):t.lueur,t.haut,.25f); rond(g,f,x,y,e,e*.55f); float w=2*std::sin(gT*8+k); polygone(g,f,{{x-s*e*.8f,y},{x-s*e*1.6f,y-e*.5f+w},{x-s*e*1.6f,y+e*.5f+w}}); rond(g,hx(0x10201F),x+s*e*.5f,y-e*.12f,1.2f,1.2f); }
+        Pen n(alpha(c?t.accent:hx(0xFFFFFF),.42f),1.1f); SolidBrush b(alpha(hx(0xFFFFFF),.13f)); for (int k=0;k<34;k++) { auto& f=gNeige[k]; float r=f.r*3.1f, x=f.x+7*std::sin(f.p+f.y*.03f); g.FillEllipse(&b,x-r,f.y-r,2*r,2*r); g.DrawEllipse(&n,x-r,f.y-r,2*r,2*r); g.DrawArc(&n,x-r*.6f,f.y-r*.6f,r*1.2f,r*1.2f,190,70); }
+    } else if (d==D_LUCIOLES) for (int k=0;k<24;k++) { auto& f=gNeige[k]; float x=f.x+34*std::sin(gT*.32f+f.p*2), y=std::fmod(f.y,330.f)+22*std::sin(gT*.45f+f.p*3)+40, a=std::max(0.f,std::sin(gT*1.4f+f.p*5)); halo(g,x,y,11,t.lueur,.75f*a); halo(g,x,y,3.4f,hx(0xFFFFE6),a); }
+    else if (d==D_PETALES) for (int k=0;k<30;k++) { auto& f=gNeige[k]; float a=f.p*60+gT*50*(k%2?1:-1), w=3.2f+f.r*1.7f; GraphicsState e=g.Save(); g.TranslateTransform(f.x+22*std::sin(f.p+f.y*.013f),f.y); g.RotateTransform(a); SolidBrush b(mel(t.lueur,hx(0xFFFFFF),.15f+(k%4)*.13f)); g.FillEllipse(&b,-w,-w*.52f*(.35f+.65f*std::fabs(std::sin(gT*1.3f+f.p))),2*w,w*1.04f); g.Restore(e); }
+    else if (d==D_BRAISES) for (int k=0;k<30;k++) { auto& f=gNeige[k]; float x=f.x+12*std::sin(f.p+gT*.9f), a=.5f+.5f*std::sin(gT*3+f.p*4); halo(g,x,f.y,4+f.r*3,t.accent,.5f*a); rond(g,mel(t.accent,hx(0xFFE08A),a),x,f.y,f.r*.8f,f.r*.8f); }
+    else if (d==D_PAILLETTES) for (int k=0;k<34;k++) { auto& f=gNeige[k]; float a=std::sin(gT*1.1f+f.p*6); if (a<.05f) continue; float r=(2.5f+f.r*2.4f)*a, x=f.x, y=f.y; Color q=mel(t.lueur,hx(0xFFFFFF),.35f); halo(g,x,y,r*1.5f,t.lueur,.35f*a); polygone(g,q,{{x,y-r},{x+r*.17f,y-r*.17f},{x+r,y},{x+r*.17f,y+r*.17f},{x,y+r},{x-r*.17f,y+r*.17f},{x-r,y},{x-r*.17f,y-r*.17f}}); }
+    else if (d==D_CODE&&gPage==0) for (int k=0;k<20;k++) { float v=46+(k*53%60), y0=std::fmod(gT*v+k*97,400.f)-20; for (int n=0;n<8;n++) { float y=y0-n*17; if (y<44||y>238) continue; int h=(int)(y/17)*7+k*13+(n?0:(int)(gT*9)); wchar_t s[2]={L"01<>{}/+=;#$"[h%12],0}; float a=(1-n/8.f)*std::min(1.f,(238-y)/50); ecrire(g,s,Rf(8+k*23.f,y-9,16,18),14,n?alpha(t.accent,.62f*a):alpha(mel(t.lueur,clairT()?hx(0):hx(0xFFFFFF),.6f),a),true,1); } }
+    else if (d==D_NEON&&gPage==0) {
+        for (int k=0;k<9;k++) { float q=(k+std::fmod(gT*.55f,1.f))/9, y=236+100*q*q; Pen n(alpha(t.lueur,.10f+.32f*q*(1-q)*2),1.2f); g.DrawLine(&n,0.f,y,(float)LARG,y); }
+        for (int k=-9;k<=9;k++) { Pen n(alpha(t.lueur,.16f),1.1f); g.DrawLine(&n,230+k*17.f,236.f,230+k*62.f,336.f); }
+    } else if (d==D_SOLEIL&&gPage==0) {
+        for (int k=0;k<11;k++) { float y=242+k*7.f, l=(78-k*3.f)*(.6f+.4f*std::sin(gT*1.5f+k*2.3f)); Pen n(hx(0xFFD08A,k<1?150:std::max(26,70-k*6)),2); n.SetStartCap(LineCapRound); n.SetEndCap(LineCapRound); float x=230+7*std::sin(gT+k*1.9f); g.DrawLine(&n,x-l,y,x+l,y); }
+        for (int k=0;k<4;k++) { float x=std::fmod(gT*13+k*31+(k>1?210:0),560.f)-50, y=88+k*13+4*std::sin(gT+k), a=4*std::sin(gT*5+k); Pen n(mel(t.haut,hx(0),.55f),1.9f); n.SetStartCap(LineCapRound); n.SetEndCap(LineCapRound); g.DrawBezier(&n,x-9,y-a,x-5,y-5,x-2,y-2,x,y); g.DrawBezier(&n,x,y,x+2,y-2,x+5,y-5,x+9,y-a); }
+    }
 }
 void neigeSur(Graphics& g, Rf r, int graine) {      // un peu de neige posée en haut des cartes
-    if (gTheme!=2) return; GraphicsPath p; float x=r.X+7, f=r.GetRight()-7, y=r.Y; std::vector<PointF> v; v.push_back(PointF(f,y+1)); int n=std::max(4,(int)((f-x)/17)); float pas=(f-x)/n;
+    if (!noel()) return; GraphicsPath p; float x=r.X+7, f=r.GetRight()-7, y=r.Y; std::vector<PointF> v; v.push_back(PointF(f,y+1)); int n=std::max(4,(int)((f-x)/17)); float pas=(f-x)/n;
     for (int k=0;k<n;k++) { float a=f-k*pas, b=a-pas, h=2.5f+((graine*31+k*47)%10)*.55f; v.push_back(PointF(a-1,y+h+2)); v.push_back(PointF(b+1,y+h+2)); v.push_back(PointF(b,y+1.2f)); }
     p.AddBeziers(v.data(),(INT)v.size()); p.AddBezier(x,y+1.2f,x+2,y-4.5f,f-2,y-4.5f,f,y+1); p.CloseFigure(); SolidBrush b(hx(0xF7FBFF)); g.FillPath(&b,&p);
 }
@@ -540,9 +670,8 @@ void peindreFond() {
     int W=S(LARG), H=S(HAUT); gCible=gFondPix; Color h=T().haut, b=T().bas;
     for (int j=0;j<H;j++) for (int i=0;i<W;i++) { int t=trame(i,j), k=j*256/H; auto f=[&](int x,int y){ return (x*256+(y-x)*k+t)>>8; }; gFondPix[j*W+i]=0xFF000000|f(h.GetR(),b.GetR())<<16|f(h.GetG(),b.GetG())<<8|f(h.GetB(),b.GetB()); }
     Bitmap bm(W,H,W*4,PixelFormat32bppPARGB,(BYTE*)gFondPix); Graphics g(&bm); g.ScaleTransform(gDpi/96.f,gDpi/96.f); g.SetSmoothingMode(SmoothingModeAntiAlias);
-    if (gTheme!=2) { halo(g,30,60,360,T().amb1,gTheme==1?.42f:.30f); halo(g,450,(float)HAUT-90,380,T().amb2,gTheme==1?.40f:.20f); if (gTheme==0) for (int k=0;k<46;k++) { float a=(k*37%100)/100.f; halo(g,(float)(k*97%LARG),(float)((k*151+40)%HAUT),1.6f+a*1.6f,hx(0xFFFFFF),.10f+.30f*a); } }
-    if (gTheme==2) decorNoel(g);
-    gFondTheme=gTheme*3+gPage;
+    if (noel()) decorNoel(g); else { bool c=clairT(); halo(g,30,60,360,T().amb1,c?.42f:.30f); halo(g,450,(float)HAUT-90,380,T().amb2,c?.40f:.20f); decorFond(g); }
+    gFondTheme=gTheme*8+gPage;
 }
 void guirlande(Graphics& g) {
     const unsigned C[4]={0xFF4D5E,0xFFC857,0x6FD3FF,0xFFF3D6}; Pen f(hx(0x06170F),1.6f); int n=0;
@@ -565,24 +694,63 @@ void boutonMarche(Graphics& g) {
         Pen p(mel(T().bord,T().lueur,on*(.45f+.55f*std::min(1.f,niv*1.6f))),2.6f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
         g.DrawLine(&p,x+std::cos(a)*70,y+std::sin(a)*70,x+std::cos(a)*(70+l),y+std::sin(a)*(70+l));
     }
-    if (gTheme==2) { pereNoel(g,x,y,on,niv,h); return; }
+    if (noel()) { pereNoel(g,x,y,on,niv,h); return; }
     float r=58; Color c1=mel(mel(T().carte,T().survol,h),T().accent,on), c2=mel(T().carte,T().accent2,on);
-    LinearGradientBrush b(PointF(0,y-r-1),PointF(0,y+r+1),mel(c1,hx(0xFFFFFF),gTheme==1&&on<.5f?0:.12f),c2); g.FillEllipse(&b,x-r,y-r,2*r,2*r);
+    LinearGradientBrush b(PointF(0,y-r-1),PointF(0,y+r+1),mel(c1,hx(0xFFFFFF),clairT()&&on<.5f?0:.12f),c2); g.FillEllipse(&b,x-r,y-r,2*r,2*r);
     Pen p(mel(T().accent,T().lueur,on),2); g.DrawEllipse(&p,x-r,y-r,2*r,2*r);
-    Color ic=mel(gTheme==1?T().accent:T().texte,T().surAccent,on); Pen k(ic,5); k.SetStartCap(LineCapRound); k.SetEndCap(LineCapRound);
+    Color ic=mel(clairT()?T().accent:T().texte,T().surAccent,on); Pen k(ic,5); k.SetStartCap(LineCapRound); k.SetEndCap(LineCapRound);
     g.DrawArc(&k,x-19,y-17,38.f,38.f,-52,284); g.DrawLine(&k,x,y-24,x,y-3);
 }
 void animer(Graphics& g) {
-    if (gTheme==2) {
+    if (noel()) {
         if (gPage==0) traineau(g); SolidBrush b(hx(0xFFFFFF,170)); for (auto& f:gNeige) g.FillEllipse(&b,f.x+6*std::sin(f.p+f.y*.02f),f.y,f.r*2,f.r*2);
         guirlande(g);
-    }
+    } else decorVivant(g);
     if (gPage==0) boutonMarche(g);
+}
+struct Vignette { std::vector<DWORD> pix; int l=0,h=0; }; std::map<int,Vignette> gVignettes; bool gVigSale=true;
+void vignette(int i) {      // le vrai haut de la fenêtre, en petit ; -1 : le thème en cours de création
+    int dpi=gDpi, th=gTheme, pg=gPage, ed=gEdit, fd=gFondTheme; DWORD *fp=gFondPix, *ci=gCible; float lu=gLueur, ni=gNiv, ch=gChaud[Z_START], t=gT;
+    gDpi=std::max(40,gDpi*58/100); if (i>=0) { gTheme=i; gEdit=-2; } gPage=0; gLueur=1; gNiv=.35f; gChaud[Z_START]=0; gT=12.4f;
+    auto& v=gVignettes[i]; v.l=S(LARG); v.h=S(HAUT); v.pix.assign((size_t)v.l*v.h,0); gFondPix=v.pix.data(); peindreFond(); gCible=gFondPix;
+    { Bitmap bm(v.l,v.h,v.l*4,PixelFormat32bppPARGB,(BYTE*)gFondPix); Graphics g(&bm); g.ScaleTransform(gDpi/96.f,gDpi/96.f); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetPixelOffsetMode(PixelOffsetModeHalf); g.SetTextRenderingHint(TextRenderingHintAntiAlias); animer(g); }
+    gDpi=dpi; gTheme=th; gPage=pg; gEdit=ed; gFondTheme=fd; gFondPix=fp; gCible=ci; gLueur=lu; gNiv=ni; gChaud[Z_START]=ch; gT=t;
+}
+void montrerVignette(Graphics& g, int i, Rf r, float d) {
+    if (!gVignettes.count(i)) vignette(i); auto& v=gVignettes[i]; Bitmap bm(v.l,v.h,v.l*4,PixelFormat32bppRGB,(BYTE*)v.pix.data()); GraphicsPath p; arrondi(p,r,d); GraphicsState e=g.Save(); g.SetClip(&p); g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+    float k=v.l/(float)LARG, h=LARG*r.Height/r.Width; g.DrawImage(&bm,r,0,18*k,(REAL)v.l,h*k,UnitPixel); g.Restore(e);
+}
+const unsigned RAPIDES[12]={0xFFFFFF,0x9A9AA2,0x101012,0xE5323E,0xFF7A1F,0xFFC93C,0x43C463,0x14B8A6,0x2FA8F5,0x1E4FD0,0xFF6FA0,0x8A5A3A};
+void pageThemes(Graphics& g) {
+    auto& t=T(); if (gVigSale) { gVignettes.clear(); gVigSale=false; }
+    { Rf r=zone(Z_CREER); bool plein_=(int)gPersos.size()>=MAX_THEMES; plein(g,r,20); if (gChaud[Z_CREER]>.02f) boite(g,r,20,alpha(hx(0xFFFFFF),.14f*gChaud[Z_CREER]),Color(0,0,0,0)); ecrire(g,plein_?L"6 thèmes créés, c'est le maximum":L"Créer mon propre thème",r,14.5f,t.surAccent,true,1); }
+    for (int i=0;i<(int)gThemes.size();i++) {
+        Rf r=zone(Z_TH+i); auto& q=gThemes[i]; bool a=i==gTheme; float h=gChaud[Z_TH+i]; ombre(g,r,16);
+        if (a) for (int k=3;k>0;k--) { Rf o=r; o.Inflate(k*2.f,k*2.f); boite(g,o,16+k*4.f,alpha(t.lueur,.12f),Color(0,0,0,0)); }
+        boite(g,r,16,q.carte,Color(0,0,0,0)); { GraphicsState e=g.Save(); g.SetClip(Rf(r.X,r.Y,r.Width,71)); montrerVignette(g,i,Rf(r.X,r.Y,r.Width,82),16); g.Restore(e); }
+        ecrire(g,q.nom,Rf(r.X+6,r.Y+71,r.Width-12,24),12.5f,q.texte,a,1); GraphicsPath p; arrondi(p,r,16); Pen n(a?mel(t.texte,t.accent,.15f):mel(t.bord,t.texte,h*.7f),a?2.4f:1.2f); g.DrawPath(&n,&p);
+        if (a) { rond(g,t.accent,r.X+17,r.Y+17,9.5f,9.5f); trait(g,t.surAccent,2,{{r.X+13,r.Y+17},{r.X+16,r.Y+20.5f},{r.X+21.5f,r.Y+13.5f}}); }
+        if (i>=NB_FIXES) { Rf m=zone(Z_MODIF+i-NB_FIXES); float x=m.X+12.5f, y=m.Y+12.5f; rond(g,mel(q.carte,q.survol,gChaud[Z_MODIF+i-NB_FIXES]),x,y,12.5f,12.5f); trait(g,q.texte,3.2f,{{x-3,y+3},{x+4,y-4}}); trait(g,q.texte,1.4f,{{x-5.5f,y+5.5f},{x-3,y+3}}); }
+    }
+}
+void pageCreer(Graphics& g) {
+    auto& t=T(); auto rien=Color(0,0,0,0); vignette(-1); montrerVignette(g,-1,Rf(24,70,132,72),16); { GraphicsPath p; arrondi(p,Rf(24,70,132,72),16); Pen n(t.bord,1.2f); g.DrawPath(&n,&p); }
+    for (int k=0;k<2;k++) { Rf r(164+k*140,70,132,72); if (k) plein(g,r,20); else { ombre(g,r,20); boite(g,r,20,t.carte,t.bord); } Color c=k?t.surAccent:t.texte; icone(g,k?7:0,r.X+66,r.Y+27,c); ecrire(g,k?L"Voix choisie":L"Autre voix",Rf(r.X+4,r.Y+44,r.Width-8,20),13,c,k,1); }
+    { Rf r=zone(Z_NOMT); boite(g,r,16,mel(t.carte,t.survol,gChaud[Z_NOMT]),gSaisie?t.accent:t.bord); ecrire(g,L"Nom",Rf(r.X+16,r.Y,50,r.Height),14,t.doux); ecrire(g,gBrouillon.nom+(gSaisie?L"|":L""),Rf(r.X+62,r.Y,r.Width-76,r.Height),14.5f,t.texte,true); }
+    for (int i=0;i<6;i++) { Rf r=zone(Z_SLOT+i); bool a=i==gSlot; boite(g,r,16,mel(t.carte,t.survol,a?1:gChaud[Z_SLOT+i]),a?t.texte:t.bord); rond(g,hx(gBrouillon.c[i]),r.X+18,r.Y+17,9,9); Pen n(t.doux,1); g.DrawEllipse(&n,r.X+9,r.Y+8,18.f,18.f); ecrire(g,COULEURS[i],Rf(r.X+34,r.Y,r.Width-38,r.Height),12.5f,t.texte,a); }
+    { Rf r=zone(Z_CARRE); GraphicsPath p; arrondi(p,r,16); SolidBrush b(hx(teinte(gTsl[0],1,1))); g.FillPath(&b,&p); LinearGradientBrush bl(PointF(r.X-1,0),PointF(r.GetRight()+1,0),hx(0xFFFFFF),hx(0xFFFFFF,0)), no(PointF(0,r.Y-1),PointF(0,r.GetBottom()+1),hx(0,0),hx(0)); g.FillPath(&bl,&p); g.FillPath(&no,&p); Pen n(t.bord,1); g.DrawPath(&n,&p);
+      float x=r.X+8+gTsl[1]*(r.Width-16), y=r.Y+8+(1-gTsl[2])*(r.Height-16); rond(g,hx(gBrouillon.c[gSlot]),x,y,8,8); Pen o(hx(0,120),4.4f), w(hx(0xFFFFFF),2.4f); g.DrawEllipse(&o,x-8,y-8,16.f,16.f); g.DrawEllipse(&w,x-8,y-8,16.f,16.f); }
+    { Rf r=zone(Z_TEINTE); r.Y+=3; r.Height-=6; GraphicsPath p; arrondi(p,r,16); LinearGradientBrush b(PointF(r.X-1,0),PointF(r.GetRight()+1,0),hx(0xFF0000),hx(0xFF0000)); Color c[7]; REAL q[7]; for (int k=0;k<7;k++) { c[k]=hx(teinte(k%6,1,1)); q[k]=k/6.f; } b.SetInterpolationColors(c,q,7); g.FillPath(&b,&p);
+      float x=r.X+8+gTsl[0]/6*(r.Width-16), y=r.Y+8; rond(g,hx(teinte(gTsl[0],1,1)),x,y,9,9); Pen o(hx(0,120),4.4f), w(hx(0xFFFFFF),2.4f); g.DrawEllipse(&o,x-9,y-9,18.f,18.f); g.DrawEllipse(&w,x-9,y-9,18.f,18.f); }
+    for (int i=0;i<12;i++) { Rf r=zone(Z_RAPIDE+i); r.Inflate(gChaud[Z_RAPIDE+i],gChaud[Z_RAPIDE+i]); boite(g,r,12,hx(RAPIDES[i]),t.doux); }
+    ecrire(g,L"Décor animé",Rf(26,479,300,20),13,t.doux);
+    for (int i=0;i<NB_DECORS;i++) { Rf r=zone(Z_DEC+i); bool a=i==gBrouillon.decor; if (a) plein(g,r,14); else boite(g,r,14,mel(t.carte,t.survol,gChaud[Z_DEC+i]),t.bord); ecrire(g,DECORS[i],r,12.5f,a?t.surAccent:t.texte,a,1); }
+    if (gCorrige) ecrire(g,L"J'ai ajusté un peu tes couleurs pour que le texte reste lisible.",Rf(24,603,412,18),12,t.doux,false,1); (void)rien;
 }
 void dessiner(Graphics& g) {
     auto& t=T(); placer();
-    { const float a[5]={-9.5f,-6,-2,-6,-9.5f}, h[5]={19,8,8.5f,8,19}; for (int k=0;k<5;k++) { GraphicsPath p; arrondi(p,Rf(22+k*5.4f,24+a[k],3.4f,h[k]),3.4f); SolidBrush b(gTheme==2?t.lueur:t.texte); g.FillPath(&b,&p); } }      // le M du logo
-    int ch=choisie(); ecrire(g,gPage==2?L"On ne t'entend pas ?":gPage&&ch>=0?gVoix[ch].nom:L"My Voice",Rf(54,8,gMajPrete?145:280,32),17,t.texte,true);
+    { const float a[5]={-9.5f,-6,-2,-6,-9.5f}, h[5]={19,8,8.5f,8,19}; for (int k=0;k<5;k++) { GraphicsPath p; arrondi(p,Rf(22+k*5.4f,24+a[k],3.4f,h[k]),3.4f); SolidBrush b(noel()?t.lueur:t.texte); g.FillPath(&b,&p); } }      // le M du logo
+    int ch=choisie(); ecrire(g,gPage==4?wstring(L"Mon thème"):gPage==3?wstring(L"Thèmes"):gPage==2?wstring(L"On ne t'entend pas ?"):gPage&&ch>=0?gVoix[ch].nom:wstring(L"My Voice"),Rf(54,8,gPage==0?84:gMajPrete?145:280,32),17,t.texte,true);
     auto rond=[&](int id){ Rf r=zone(id); if (!r.Width) r=Rf(id==Z_FERMER?418:id==Z_REDUIRE?384:340,9,30,30); boite(g,r,16,alpha(id==Z_FERMER?hx(0xD62B3F):t.survol,gChaud[id]),Color(0,0,0,0)); return PointF(r.X+15,r.Y+15); };
     auto plat=[&](int id,const wchar_t* s,bool vif){ Rf r=zone(id); if (!r.Width) return; boite(g,r,16,vif?mel(t.accent,hx(0xFFFFFF),gChaud[id]*.15f):mel(t.carte,t.survol,gChaud[id]),vif?Color(0,0,0,0):t.bord); ecrire(g,s,r,13,vif?t.surAccent:t.texte,vif,1); };
     plat(Z_MAJ,L"Mettre à jour",true);
@@ -591,7 +759,11 @@ void dessiner(Graphics& g) {
     c=rond(Z_REGLAGES);
     if (gPage) trait(g,t.texte,1.9f,{{c.X+2,c.Y-6},{c.X-4,c.Y},{c.X+2,c.Y+6}});
     else for (int i=0;i<3;i++) { float y=c.Y-6+i*6, k=c.X+(i==1?-3:3); trait(g,t.texte,1.7f,{{c.X-8,y},{c.X+8,y}}); SolidBrush b(t.texte); g.FillEllipse(&b,k-2.8f,y-2.8f,5.6f,5.6f); }
-    if (gPage==0) {
+    if (gPage==0) {      // bouton Thèmes, avec une petite palette
+        Rf r=zone(Z_THEMES); if (!r.Width) r=Rf(246,9,86,30); boite(g,r,16,mel(t.carte,t.survol,gChaud[Z_THEMES]),mel(t.bord,t.accent,gChaud[Z_THEMES]*.8f)); float x=r.X+17, y=r.Y+15; ::rond(g,t.texte,x,y,8,7.5f); ::rond(g,t.carte,x+4,y+4,2.6f,2.4f); ::rond(g,hx(0xE5323E),x-3.8f,y-.5f,1.7f,1.7f); ::rond(g,hx(0xF0A020),x-.8f,y-4,1.7f,1.7f); ::rond(g,hx(0x2FA8F5),x+3.4f,y-2.4f,1.7f,1.7f); ecrire(g,L"Thèmes",Rf(r.X+29,r.Y,56,30),13,t.texte,true);
+    }
+    if (gPage==3) pageThemes(g); else if (gPage==4) { pageCreer(g); plat(Z_TGARDER,L"Enregistrer",true); plat(Z_TANNULER,L"Annuler",false); plat(Z_TSUPPR,L"Supprimer ce thème",false); }
+    else if (gPage==0) {
         ecrire(g,!gMarche?L"Prêt à parler":gSilence?L"Je n'entends pas ton micro":gCalib>=0?L"Je me règle sur ta voix":gReglages.actif?L"Ta voix est transformée":L"Ta vraie voix, sans effet",Rf(24,243,412,26),18,t.texte,true,1);
         ecrire(g,gMarche&&!gSilence&&gCalib>=0?L"Parle normalement, je m'adapte à ton micro : "+std::to_wstring(gCalib)+L" %":gMarche&&gSilence?L"Il est coupé ou débranché : regarde le bouton du casque et NGENUITY."+wstring():gEtat,Rf(40,270,380,38),13,t.doux,false,1,0,true);
         champ(g,Z_MICRO,L"");
@@ -601,7 +773,7 @@ void dessiner(Graphics& g) {
             if (tenue) {      // soulevée : un peu plus grande, avec son ombre
                 r.Inflate(3*gLeve,2*gLeve); for (int k=6;k>0;k--) { Rf o=r; o.Offset(0,7*gLeve); o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,hx(0,(int)(15*gLeve)),Color(0,0,0,0)); }
             }
-            if (a) for (int k=4;k>0;k--) { Rf o=r; o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,alpha(gTheme==2?t.accent:t.lueur,gTheme==0?.09f:.07f),Color(0,0,0,0)); }
+            if (a) for (int k=4;k>0;k--) { Rf o=r; o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,alpha(noel()?t.accent:t.lueur,.08f),Color(0,0,0,0)); }
             if (a) { plein(g,r,20); if (tenue) boite(g,r,20,Color(0,0,0,0),t.lueur); } else { ombre(g,r,20); boite(g,r,20,mel(t.carte,t.survol,tenue?1:h),tenue?t.lueur:mel(t.bord,t.accent,h*.8f)); }
             neigeSur(g,r,(int)gVoix[i].nom.size()*7+gVoix[i].icone); Color k=a?t.surAccent:t.texte; icone(g,gVoix[i].icone,r.X+r.Width/2,r.Y+23,k); ecrire(g,gVoix[i].nom,Rf(r.X+4,r.Y+38,r.Width-8,20),13,k,a,1);
             float v=tenue?1:h; if (v>.05f) { SolidBrush b(alpha(a?t.surAccent:t.doux,v*.8f)); for (int n=0;n<6;n++) g.FillEllipse(&b,r.GetRight()-16+(n%2)*5,r.Y+9+(n/2)*5,2.6f,2.6f); }     // poignée
@@ -610,21 +782,18 @@ void dessiner(Graphics& g) {
         for (int i=0;i<(int)gVoix.size();i++) if (!(gGlisse&&i==gPris)) carte(i,false);
         {   // voix brute, sans aucun effet
             Rf r(24,524+gBas,412,42); bool a=!gReglages.actif; float h=gChaud[Z_NORMAL];
-            if (a) for (int k=4;k>0;k--) { Rf o=r; o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,alpha(gTheme==2?t.accent:t.lueur,gTheme==0?.09f:.07f),Color(0,0,0,0)); }
+            if (a) for (int k=4;k>0;k--) { Rf o=r; o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,alpha(noel()?t.accent:t.lueur,.08f),Color(0,0,0,0)); }
             if (a) plein(g,r,20); else { ombre(g,r,20); boite(g,r,20,mel(t.carte,t.survol,h),mel(t.bord,t.accent,h*.8f)); }
             neigeSur(g,r,11); ecrire(g,L"Sans config (ma vraie voix)",r,14,a?t.surAccent:t.texte,a,1);
         }
         interrupteur(g,Z_ECOUTE,L"M'entendre dans mon casque",gEcoutes);
         { Rf r(24,624+gBas,412,40); ombre(g,r,18); boite(g,r,18,mel(t.carte,t.survol,gChaud[Z_AIDE]),mel(t.bord,t.accent,gChaud[Z_AIDE]*.8f)); ecrire(g,L"On ne t'entend pas ?",r,14,t.texte,true,1); }
-        ombre(g,Rf(24,676+gBas,412,42),20); boite(g,Rf(24,676+gBas,412,42),20,t.carte,t.bord);
-        for (int i=0;i<3;i++) { Rf r(28+(i+1)%3*136,680+gBas,132,34); bool a=i==gTheme;
-            if (a) plein(g,r,16); else boite(g,r,16,alpha(t.survol,gChaud[Z_THEME+i]),Color(0,0,0,0)); ecrire(g,THEMES[i].nom,r,13.5f,a?t.surAccent:t.texte,a,1); }
         if (gGlisse) carte(gPris,true);
     } else if (gPage==2) {
         int v=choisie(); wstring nom=gReglages.actif&&v>=0?L"« "+gVoix[v].nom+L" »":L"ta vraie voix"; float y=112;
         auto section=[&](const wchar_t* s){ ecrire(g,s,Rf(26,y,408,24),15.5f,t.texte,true); y+=32; };
         auto controle=[&](bool ok, const wstring& oui, const wstring& non){
-            SolidBrush b(ok?hx(gTheme==1?0x1E8E4E:0x4CC97F):hx(gTheme==1?0xC62828:0xFF6B6B)); g.FillEllipse(&b,26.f,y+1,20.f,20.f); Color c=gTheme==1?hx(0xFFFFFF):hx(0x10201A);
+            SolidBrush b(ok?hx(clairT()?0x1E8E4E:0x4CC97F):hx(clairT()?0xC62828:0xFF6B6B)); g.FillEllipse(&b,26.f,y+1,20.f,20.f); Color c=clairT()?hx(0xFFFFFF):hx(0x10201A);
             if (ok) trait(g,c,2.2f,{{31,y+11},{35,y+15},{42,y+7}}); else { trait(g,c,2.2f,{{32,y+7},{40,y+15}}); trait(g,c,2.2f,{{40,y+7},{32,y+15}}); }
             ecrire(g,ok?oui:non,Rf(56,y+1,378,36),14,t.texte,false,0,0,true); y+=ok?29:43; };
         section(L"Dans My Voice");
@@ -650,7 +819,7 @@ void dessiner(Graphics& g) {
             float x0=r.X+10, l=r.Width-20, y=r.Y+36, x=x0+l*(float)((v-u.mini)/(u.maxi-u.mini)), z=u.mini<0&&u.maxi>0?x0+l/2:x0;
             Pen f(t.bord,6), a(t.accent,6); for (Pen* p:{&f,&a}) { p->SetStartCap(LineCapRound); p->SetEndCap(LineCapRound); }
             g.DrawLine(&f,x0,y,x0+l,y); if (std::fabs(x-z)>1) g.DrawLine(&a,z,y,x,y);
-            float h=gTire==i?1:gChaud[Z_CUR+i]; halo(g,x,y,22,t.lueur,.5f*h); SolidBrush b(gTheme==1?t.accent:hx(0xFFFFFF)); g.FillEllipse(&b,x-8,y-8,16.f,16.f);
+            float h=gTire==i?1:gChaud[Z_CUR+i]; halo(g,x,y,22,t.lueur,.5f*h); SolidBrush b(clairT()?t.accent:hx(0xFFFFFF)); g.FillEllipse(&b,x-8,y-8,16.f,16.f);
         }
         interrupteur(g,Z_ACTIF,L"Effet activé (coupe pour ta vraie voix)",gReglages.actif);
         bool m=modifiee(); plat(Z_GARDER,m?L"Enregistrer":L"Enregistré",m); plat(Z_DEFAUT,L"Remettre par défaut",false); plat(Z_NOUVELLE,L"Créer une nouvelle voix",false); plat(Z_EFFACER,L"Supprimer cette voix",false); plat(Z_RECAL,L"Refaire le calibrage",false); interrupteur(g,Z_AUTO,L"Lancer au démarrage du PC",gAuto);
@@ -658,14 +827,14 @@ void dessiner(Graphics& g) {
     if (gListe) {
         Rf c=champListe(gListe); int k=gListe-Z_MICRO, n=(int)table(k).size(), v=std::min(n,VUS); Rf r(c.X,c.Y+c.Height+6,c.Width,v*38+10.f);
         for (int i=5;i>0;i--) { Rf o=r; o.Offset(0,3); o.Inflate(i*2.f,i*2.f); boite(g,o,16+i*4.f,hx(0,14),Color(0,0,0,0)); }
-        boite(g,r,18,mel(t.carte,gTheme==1?hx(0xFFFFFF):t.bas,.15f),t.accent);
-        for (int i=gDefile;i<gDefile+v;i++) { Rf q=zone(Z_ITEM+i); bool a=i==gChoix[k]; boite(g,q,12,alpha(t.survol,gSurvol==Z_ITEM+i?1.f:0.f),Color(0,0,0,0)); ecrire(g,table(k)[i].nom,Rf(q.X+12,q.Y,q.Width-44,q.Height),14,t.texte,a); if (a) { float x=q.GetRight()-20,y=q.Y+19; trait(g,gTheme==2?t.lueur:t.accent,2.2f,{{x-5,y},{x-1,y+4},{x+6,y-4}}); } }
+        boite(g,r,18,mel(t.carte,clairT()?hx(0xFFFFFF):t.bas,.15f),t.accent);
+        for (int i=gDefile;i<gDefile+v;i++) { Rf q=zone(Z_ITEM+i); bool a=i==gChoix[k]; boite(g,q,12,alpha(t.survol,gSurvol==Z_ITEM+i?1.f:0.f),Color(0,0,0,0)); ecrire(g,table(k)[i].nom,Rf(q.X+12,q.Y,q.Width-44,q.Height),14,t.texte,a); if (a) { float x=q.GetRight()-20,y=q.Y+19; trait(g,noel()?t.lueur:t.accent,2.2f,{{x-5,y},{x-1,y+4},{x+6,y-4}}); } }
         if (n>v) { SolidBrush b(alpha(t.doux,.6f)); float H=v*38.f; g.FillRectangle(&b,r.GetRight()-5,r.Y+5+H*gDefile/n,2.f,H*v/n); }
     }
     if (gClavier&&gFocus) { Rf r=zone(gFocus); if (r.Width) { r.Inflate(3,3); GraphicsPath p; arrondi(p,r,gFocus==Z_START?122:22); Pen n(t.texte,2); g.DrawPath(&n,&p); } }
 }
 void rendre() {
-    if (gFondTheme!=gTheme*3+gPage) peindreFond();
+    if (gFondTheme!=gTheme*8+gPage) peindreFond();
     const int W=S(LARG), H=S(HAUT); GdiFlush();
     auto sur=[&](DWORD* pix, void (*f)(Graphics&)) {
         gCible=pix; Bitmap bm(W,H,W*4,PixelFormat32bppPARGB,(BYTE*)pix); Graphics g(&bm); g.ScaleTransform(gDpi/96.f,gDpi/96.f);
@@ -681,7 +850,7 @@ void rendre() {
 }
 
 void dimensionner() {      // la fenêtre grandit avec le nombre de voix
-    int rang=std::max(2,((int)gVoix.size()+2)/3); gBas=(rang-2)*72; HAUT=738+gBas; gSale=true;
+    int rang=std::max(2,((int)gVoix.size()+2)/3); gBas=(rang-2)*72; HAUT=std::max(738,682+gBas); gSale=true; gVigSale=true;
     HDC dc=GetDC(0); int ecran=GetDeviceCaps(dc,LOGPIXELSX); RECT z; SystemParametersInfoW(SPI_GETWORKAREA,0,&z,0);
     gDpi=std::min<int>(ecran,std::max<int>(72,(z.bottom-z.top)*96/HAUT));    // tient toujours à l'écran
     int W=S(LARG), H=S(HAUT); static HBITMAP bm=0; static int w0=0,h0=0;
@@ -701,14 +870,26 @@ void ouvrirListe(int id) {
     if (table(id-Z_MICRO).empty()) return;
     gListe=id; gDefile=0; int i=gChoix[id-Z_MICRO]; if (i>=VUS) gDefile=i-VUS+1; gSurvol=Z_ITEM+std::max(0,i);
 }
+void retour() { oublierEssai(); if (gPage==4) { oublierTheme(); gPage=3; gVigSale=true; } else gPage=0; }
 void prendre(int id) {
-    if (id>=Z_ITEM) { int k=gListe-Z_MICRO; bool autre=gChoix[k]!=id-Z_ITEM; gChoix[k]=id-Z_ITEM; fermerListe(); majEtat(); if (autre&&gMarche) demarrer(); return; }
+    if (id>=Z_ITEM&&id<Z_TH) { int k=gListe-Z_MICRO; bool autre=gChoix[k]!=id-Z_ITEM; gChoix[k]=id-Z_ITEM; fermerListe(); majEtat(); if (autre&&gMarche) demarrer(); return; }
     if (id>=Z_VOIX&&id<Z_VOIX+(int)gVoix.size()) { mettreVoix(id-Z_VOIX); return; }
-    if (id>=Z_THEME&&id<Z_THEME+3) { gTheme=id-Z_THEME; ecrireIni(L"theme",std::to_wstring(gTheme)); return; }
+    if (id!=Z_NOMT) gSaisie=false;
+    if (id>=Z_TH&&id<Z_TH+(int)gThemes.size()) { gTheme=id-Z_TH; garderTheme(); return; }
+    if (id>=Z_MODIF&&id<Z_MODIF+(int)gPersos.size()) { editer(id-Z_MODIF); return; }
+    if (id>=Z_SLOT&&id<Z_SLOT+6) { choisirSlot(id-Z_SLOT); return; }
+    if (id>=Z_DEC&&id<Z_DEC+NB_DECORS) { gBrouillon.decor=id-Z_DEC; essayer(); return; }
+    if (id>=Z_RAPIDE&&id<Z_RAPIDE+12) { gBrouillon.c[gSlot]=RAPIDES[id-Z_RAPIDE]; versTsl(gBrouillon.c[gSlot]); essayer(); return; }
     switch (id) {
     case Z_FERMER: PostMessageW(gWnd,WM_CLOSE,0,0); break;
     case Z_REDUIRE: ShowWindow(gWnd,SW_MINIMIZE); break;
-    case Z_REGLAGES: if (gPage) oublierEssai(); gPage=!gPage; break;
+    case Z_REGLAGES: if (gPage) retour(); else gPage=1; break;
+    case Z_THEMES: gPage=3; gVigSale=true; break;
+    case Z_CREER: if ((int)gPersos.size()<MAX_THEMES) editer(-1); break;
+    case Z_NOMT: gSaisie=true; break;
+    case Z_TANNULER: retour(); break;
+    case Z_TGARDER: { while (!gBrouillon.nom.empty()&&gBrouillon.nom.back()==L' ') gBrouillon.nom.pop_back(); if (gBrouillon.nom.empty()) gBrouillon.nom=L"Mon thème"; int i=gEdit; if (i<0) { i=(int)gPersos.size(); gPersos.push_back(gBrouillon); } else gPersos[i]=gBrouillon; oublierTheme(); garderPersoThemes(); refaireThemes(); gTheme=NB_FIXES+i; garderTheme(); gPage=3; gVigSale=true; break; }
+    case Z_TSUPPR: if (gEdit>=0) { gPersos.erase(gPersos.begin()+gEdit); oublierTheme(); garderPersoThemes(); refaireThemes(); gTheme=2; garderTheme(); gPage=3; gVigSale=true; } break;
     case Z_START: gAttente=0; if (gMarche) arreter(); else demarrer(); break;
     case Z_MICRO: case Z_SORTIE: case Z_CASQUE: ouvrirListe(id); break;
     case Z_ECOUTE: gEcoutes=!gEcoutes; if (gMarche) demarrer(); break;
@@ -724,9 +905,15 @@ void prendre(int id) {
     case Z_ACTIF: gVerrou.prendre(); gReglages.actif=!gReglages.actif; gVerrou.rendre(); break;
     }
 }
-void tirer(float x) { auto& c=CUR[gTire]; regler(gTire,c.mini+(c.maxi-c.mini)*(x-34)/392); }
+void couleur(float x, float y) {      // carré : saturation et lumière ; barre : teinte
+    auto b=[](float v){ return std::min(1.f,std::max(0.f,v)); }; Rf c(24,280,412,130);
+    if (gTire==100) { gTsl[1]=b((x-c.X-8)/(c.Width-16)); gTsl[2]=1-b((y-c.Y-8)/(c.Height-16)); } else { gTsl[0]=std::min(5.999f,6*b((x-c.X-8)/(c.Width-16))); if (gTsl[1]<.05f||gTsl[2]<.05f) { gTsl[1]=std::max(gTsl[1],.75f); gTsl[2]=std::max(gTsl[2],.8f); } }
+    gBrouillon.c[gSlot]=teinte(gTsl[0],gTsl[1],gTsl[2]); essayer();
+}
+void tirer(float x, float y) { if (gTire>=100) { couleur(x,y); return; } auto& c=CUR[gTire]; regler(gTire,c.mini+(c.maxi-c.mini)*(x-34)/392); }
 bool touche(WPARAM k) {
     if (gPris>=0) { if (k==VK_ESCAPE) lacher(true); return true; }
+    if (gSaisie) { if (k==VK_RETURN||k==VK_ESCAPE||k==VK_TAB) gSaisie=false; return true; }      // on tape le nom du thème
     gClavier=true;
     if (GetKeyState(VK_CONTROL)<0&&gPage==0&&!gListe&&gFocus>=Z_VOIX&&gFocus<Z_VOIX+(int)gVoix.size()) {      // Ctrl + flèches : déplacer au clavier
         int i=gFocus-Z_VOIX, j=i+(k==VK_LEFT?-1:k==VK_RIGHT?1:k==VK_UP?-3:k==VK_DOWN?3:0);
@@ -738,23 +925,24 @@ bool touche(WPARAM k) {
         else if (k==VK_DOWN||k==VK_UP) { i=std::min(n-1,std::max(0,i+(k==VK_DOWN?1:-1))); gSurvol=Z_ITEM+i; gDefile=std::min(std::max(gDefile,i-VUS+1),i); }
         return true;
     }
-    if (k==VK_ESCAPE&&gPage) { oublierEssai(); gPage=0; return true; }
+    if (k==VK_ESCAPE&&gPage) { retour(); return true; }
+    if ((gFocus==Z_CARRE||gFocus==Z_TEINTE)&&gPage==4&&(k==VK_LEFT||k==VK_RIGHT||k==VK_UP||k==VK_DOWN)) { gTire=gFocus==Z_CARRE?100:101; float x=32+396*(gTire==100?gTsl[1]:gTsl[0]/6), y=288+114*(1-gTsl[2]); couleur(x+(k==VK_RIGHT?8:k==VK_LEFT?-8:0),y+(k==VK_DOWN?6:k==VK_UP?-6:0)); gTire=-1; return true; }
     if (k==VK_TAB) {
         placer(); int n=(int)gZones.size(), i=-1; for (int j=0;j<n;j++) if (gZones[j].id==gFocus) i=j;
         bool av=GetKeyState(VK_SHIFT)>=0; if (i<0) i=av?2:0; i=(i+(av?1:n-1))%n; gFocus=gZones[i].id; return true;
     }
-    if (k==VK_RETURN||k==VK_SPACE) { if (gFocus&&(gFocus<Z_CUR||gFocus==Z_RECAL||gFocus==Z_AUTO)) prendre(gFocus); return true; }
+    if (k==VK_RETURN||k==VK_SPACE) { if (gFocus&&(gFocus<Z_CUR||gFocus==Z_RECAL||gFocus==Z_AUTO||(gFocus>=Z_TH&&gFocus!=Z_CARRE&&gFocus!=Z_TEINTE))&&zone(gFocus).Width) prendre(gFocus); return true; }
     if ((k==VK_LEFT||k==VK_RIGHT)&&gFocus>=Z_CUR&&gFocus<Z_CUR+5) { int i=gFocus-Z_CUR; regler(i,gReglages.*CUR[i].val+(k==VK_RIGHT?1:-1)*CUR[i].pas); return true; }
     return false;
 }
 bool avancer() {
-    static int repos=0; bool bouge=gMarche||(gTheme==2&&gAnime)||gLueur>.005f||gNiv>.005f;
+    static int repos=0; bool bouge=gMarche||decorVit()||gLueur>.005f||gNiv>.005f;
     DWORD m=GetTickCount(); float d=std::min(.1f,(m-gAvant)/1000.f); gAvant=m; if (gAnime) gT+=d;
     for (int i=1;i<Z_MAX;i++) { float c=i==gSurvol?1:0; if (std::fabs(c-gChaud[i])>.01f) bouge=gFigeSale=true; else if (gChaud[i]!=c) { gChaud[i]=c; bouge=gFigeSale=true; } gChaud[i]+=(c-gChaud[i])*std::min(1.f,d*14); }
     gLueur+=((gMarche?1:0)-gLueur)*std::min(1.f,d*8);
     float n=gMoteur?std::min(1.f,gMoteur->niveau*2.6f):0; gNiv+=(n-gNiv)*std::min(1.f,d*(n>gNiv?24:9));
     if (animerCartes(d)) bouge=gFigeSale=true;
-    if (gTheme==2&&gAnime) for (auto& f:gNeige) { f.y+=f.v*d; if (f.y>HAUT) { f.y=-6; f.x=(float)(rand()%LARG); } }
+    if (decorVit()) { int q=T().decor; if (q!=D_LUCIOLES&&q!=D_PAILLETTES) { bool haut=q==D_BULLES||q==D_BRAISES; for (auto& f:gNeige) { f.y+=(haut?-1.15f:1.f)*f.v*d; if (f.y>HAUT) { f.y=-6; f.x=(float)(rand()%LARG); } else if (haut&&f.y<-12) { f.y=HAUT+8.f; f.x=(float)(rand()%LARG); } } } }
     if (gSale) gFigeSale=true; repos=bouge||gSale?0:repos+1; gSale=false; return repos<3;
 }
 // ---- icône en bas à droite : la croix range la fenêtre, la voix continue
@@ -767,9 +955,9 @@ void poserIcone() {
 }
 void retirerIcone() { Shell_NotifyIconW(NIM_DELETE,&gIcone); }
 void suivreIcone() { wstring b=bulle(); if (b==gBulle) return; gBulle=b; gIcone.uFlags=NIF_TIP|NIF_SHOWTIP; lstrcpynW(gIcone.szTip,b.c_str(),128); Shell_NotifyIconW(NIM_MODIFY,&gIcone); }
-void quitter() { oublierEssai(); sauver(); arreterAudio(); if (gMutex) CloseHandle(gMutex); gMutex=0; ShowWindow(gWnd,SW_HIDE); retirerIcone(); ExitProcess(0); }      // l'icône en dernier : la retirer peut prendre un moment
+void quitter() { oublierEssai(); oublierTheme(); sauver(); arreterAudio(); if (gMutex) CloseHandle(gMutex); gMutex=0; ShowWindow(gWnd,SW_HIDE); retirerIcone(); ExitProcess(0); }      // l'icône en dernier : la retirer peut prendre un moment
 void rangerFenetre() {
-    oublierEssai(); gPage=0; fermerListe(); lacher(true); sauver(); ShowWindow(gWnd,SW_HIDE);
+    oublierEssai(); oublierTheme(); gTire=-1; gPage=0; fermerListe(); lacher(true); sauver(); ShowWindow(gWnd,SW_HIDE);
     if (lireIni(L"bulle")!=L"1") {      // expliqué une seule fois
         ecrireIni(L"bulle",L"1"); gIcone.uFlags=NIF_INFO; gIcone.dwInfoFlags=NIIF_USER; lstrcpynW(gIcone.szInfoTitle,L"My Voice tourne toujours",64); lstrcpynW(gIcone.szInfo,L"Il est ici, en bas à droite. Clic pour l'ouvrir, clic droit pour quitter.",256); Shell_NotifyIconW(NIM_MODIFY,&gIcone);
     }
@@ -795,21 +983,22 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_NCHITTEST: { POINT p={GET_X_LPARAM(b),GET_Y_LPARAM(b)}; ScreenToClient(w,&p); if (!gListe&&p.y<S(48)&&!sous(p.x*96.f/gDpi,p.y*96.f/gDpi)) return HTCAPTION; return HTCLIENT; }
     case WM_MOUSEMOVE:
         if (!gSuivi) { TRACKMOUSEEVENT t={sizeof t,TME_LEAVE,w,0}; TrackMouseEvent(&t); gSuivi=true; }
-        if (gPris>=0) glisser(x,y); else if (gTire>=0) tirer(x); else { int s=sous(x,y); if (s||!gListe) gSurvol=s; }
+        if (gPris>=0) glisser(x,y); else if (gTire>=0) tirer(x,y); else { int s=sous(x,y); if (s||!gListe) gSurvol=s; }
         return 0;
     case WM_MOUSELEAVE: gSuivi=false; if (!gListe) gSurvol=0; return 0;
     case WM_SETCURSOR: if (LOWORD(b)==HTCLIENT) { POINT p; GetCursorPos(&p); ScreenToClient(w,&p); SetCursor(LoadCursor(0,gGlisse?IDC_SIZEALL:sous(p.x*96.f/gDpi,p.y*96.f/gDpi)?IDC_HAND:IDC_ARROW)); return 1; } break;
     case WM_LBUTTONDOWN: {
         gClavier=false; int s=sous(x,y);
         if (gListe&&!s) { fermerListe(); return 0; }
-        gFocus=s<Z_ITEM?s:gFocus;
-        if (s>=Z_CUR&&s<Z_CUR+5) { gTire=s-Z_CUR; SetCapture(w); tirer(x); } else if (s>=Z_VOIX&&s<Z_VOIX+(int)gVoix.size()) { gPris=s-Z_VOIX; gPx=x; gPy=y; SetCapture(w); } else if (s) { prendre(s); placer(); }
+        gFocus=s<Z_ITEM||s>=Z_TH?s:gFocus; if (s!=Z_NOMT) gSaisie=false;
+        if (s==Z_CARRE||s==Z_TEINTE) { gTire=s==Z_CARRE?100:101; SetCapture(w); couleur(x,y); } else if (s>=Z_CUR&&s<Z_CUR+5) { gTire=s-Z_CUR; SetCapture(w); tirer(x,y); } else if (s>=Z_VOIX&&s<Z_VOIX+(int)gVoix.size()) { gPris=s-Z_VOIX; gPx=x; gPy=y; SetCapture(w); } else if (s) { prendre(s); placer(); }
         return 0; }
     case WM_LBUTTONUP: case WM_CAPTURECHANGED:
         if (gPris>=0) { int i=gPris; bool g=gGlisse; lacher(m==WM_CAPTURECHANGED); if (!g&&m==WM_LBUTTONUP) prendre(Z_VOIX+i); gSurvol=sous(x,y); return 0; }
         if (gTire>=0) { gTire=-1; if (m==WM_LBUTTONUP) ReleaseCapture(); } return 0;
     case WM_MOUSEWHEEL: if (gListe) { int n=(int)table(gListe-Z_MICRO).size(); gDefile=std::max(0,std::min(std::max(0,n-VUS),gDefile-GET_WHEEL_DELTA_WPARAM(a)/120)); placer(); } return 0;
     case WM_KEYDOWN: if (touche(a)) return 0; break;
+    case WM_CHAR: if (gSaisie) { auto& n=gBrouillon.nom; if (a==8) { if (!n.empty()) n.pop_back(); } else if (a>=32&&a!=L'|'&&a!=127&&n.size()<18) n+=(wchar_t)a; gSale=true; } return 0;
     case WM_TIMER: {
         if (gAttente>0&&--gAttente==0) { if (gMarche) gAttente=0; else attendreMicro(); }
         if (gMarche) for (int k=0;k<gNbDev;k++) if (ma_device_get_state(&gDev[k])==ma_device_state_stopped) { arreter(); gSale=true; gEtat=L"Un appareil a été débranché. Rebranche-le, puis relance."; break; }
