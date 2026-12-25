@@ -117,7 +117,7 @@ void lister() {
 
 // ---------- fenêtre, entièrement dessinée
 using namespace Gdiplus;
-const int LARG=460; int HAUT=690, gBas=0;      // gBas : hauteur ajoutée par les rangées de voix en plus
+const int LARG=460; int HAUT=738, gBas=0;      // gBas : hauteur ajoutée par les rangées de voix en plus
 typedef RectF Rf;
 struct Theme { const wchar_t* nom; Color haut,bas,carte,survol,bord,texte,doux,accent,surAccent,lueur; };
 Color hx(unsigned v, int a=255) { return Color(a,v>>16&255,v>>8&255,v&255); }
@@ -132,7 +132,7 @@ struct Curseur { const wchar_t *cle,*nom,*unite; double mini,maxi,pas; double Re
 const Curseur CUR[5]={{L"config",L"Effet config",L"%",0,100,5,&Reglages::config},{L"hauteur",L"Hauteur de la voix",L"demi-tons",-12,12,.5,&Reglages::hauteur},
                 {L"basses",L"Basses en plus",L"dB",0,12,.5,&Reglages::basses},{L"volume",L"Volume",L"dB",-20,20,.5,&Reglages::volume},
                 {L"bruit",L"Coupe-bruit",L"dB",-60,-20,1,&Reglages::bruit}};
-enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_GARDER=16,Z_EFFACER,Z_NOUVELLE,Z_DEFAUT,Z_VOIX=20,Z_CUR=40,Z_ITEM=50,Z_MAX=150 };
+enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_AIDE=15,Z_GARDER=16,Z_EFFACER,Z_NOUVELLE,Z_DEFAUT,Z_VOIX=20,Z_CUR=40,Z_ITEM=50,Z_MAX=150 };
 struct Zone { int id; Rf r; };
 std::vector<Zone> gZones;
 HWND gWnd; wstring gIni, gEtat; int gDpi=96, gTheme=2, gPage=0, gSurvol=0, gFocus=0, gTire=-1, gListe=0, gDefile=0;
@@ -343,8 +343,8 @@ void placer() {
     if (gPage==0) {
         z(Z_START,172,98,116,116); z(Z_MICRO,24,322,412,42);
         for (int i=0;i<(int)gVoix.size();i++) z(Z_VOIX+i,24+(i%3)*140,380+(i/3)*72,132,64);
-        z(Z_NORMAL,24,524+gBas,412,42); z(Z_ECOUTE,24,578+gBas,412,36); for (int i=0;i<3;i++) z(Z_THEME+i,28+i*136,632+gBas,132,34);
-    } else {
+        z(Z_NORMAL,24,524+gBas,412,42); z(Z_ECOUTE,24,578+gBas,412,36); for (int i=0;i<3;i++) z(Z_THEME+i,28+i*136,680+gBas,132,34); z(Z_AIDE,24,624+gBas,412,40);
+    } else if (gPage==1) {
         z(Z_SORTIE,24,108,412,42); z(Z_CASQUE,24,182,412,42);
         for (int i=0;i<5;i++) z(Z_CUR+i,24,244+i*61,412,50);
         z(Z_ACTIF,24,562,412,36); z(Z_GARDER,24,602,202,38); z(Z_DEFAUT,234,602,202,38); z(Z_NOUVELLE,24,646,persoActive()>=0?202:412,34); if (persoActive()>=0) z(Z_EFFACER,234,646,202,34);
@@ -410,9 +410,9 @@ void peindreFond() {
     halo(g,230,156,300,T().lueur,gTheme==1?.16f:.10f);
     if (gTheme==2) {              // collines enneigées et sapins, tout en bas
         auto sapin=[&](float x,float y,float h,Color c){ SolidBrush s(c); for (int k=0;k<3;k++) { float w=h*(.20f+.10f*k), t=y-h+k*h*.24f; PointF p[3]={{x,t},{x-w,t+h*.44f},{x+w,t+h*.44f}}; g.FillPolygon(&s,p,3); } };
-        sapin(18,656+gBas,74,hx(0x0F3A2C)); sapin(52,662+gBas,50,hx(0x0F3A2C)); sapin(408,662+gBas,54,hx(0x0F3A2C)); sapin(440,656+gBas,82,hx(0x0F3A2C));
-        SolidBrush n(hx(0xFFFFFF,20)); PointF p[7]={{-5,672.f+gBas},{90,642.f+gBas},{150,656.f+gBas},{230,668.f+gBas},{310,680.f+gBas},{380,646.f+gBas},{465,662.f+gBas}};
-        GraphicsPath q; q.AddBeziers(p,7); q.AddLine(465,662+gBas,465,695+gBas); q.AddLine(465,695+gBas,-5,695+gBas); q.CloseFigure(); g.FillPath(&n,&q);
+        sapin(18,704+gBas,74,hx(0x0F3A2C)); sapin(52,710+gBas,50,hx(0x0F3A2C)); sapin(408,710+gBas,54,hx(0x0F3A2C)); sapin(440,704+gBas,82,hx(0x0F3A2C));
+        SolidBrush n(hx(0xFFFFFF,20)); PointF p[7]={{-5,720.f+gBas},{90,690.f+gBas},{150,704.f+gBas},{230,716.f+gBas},{310,728.f+gBas},{380,694.f+gBas},{465,710.f+gBas}};
+        GraphicsPath q; q.AddBeziers(p,7); q.AddLine(465,710+gBas,465,745+gBas); q.AddLine(465,745+gBas,-5,745+gBas); q.CloseFigure(); g.FillPath(&n,&q);
     }
     gFondTheme=gTheme;
 }
@@ -458,7 +458,7 @@ void animer(Graphics& g) {
 void dessiner(Graphics& g) {
     auto& t=T(); placer();
     for (int k=0;k<4;k++) { const float h[4]={8,18,12,5}; GraphicsPath p; arrondi(p,Rf(22+k*6.f,24-h[k]/2,3.8f,h[k]),3.8f); SolidBrush b(gTheme==2?t.lueur:t.accent); g.FillPath(&b,&p); }
-    int ch=choisie(); ecrire(g,gPage&&ch>=0?gVoix[ch].nom:L"My Voice",Rf(54,8,gMajPrete?145:280,32),17,t.texte,true);
+    int ch=choisie(); ecrire(g,gPage==2?L"On ne t'entend pas ?":gPage&&ch>=0?gVoix[ch].nom:L"My Voice",Rf(54,8,gMajPrete?145:280,32),17,t.texte,true);
     auto rond=[&](int id){ Rf r=zone(id); if (!r.Width) r=Rf(id==Z_FERMER?418:id==Z_REDUIRE?384:340,9,30,30); boite(g,r,16,alpha(id==Z_FERMER?hx(0xD62B3F):t.survol,gChaud[id]),Color(0,0,0,0)); return PointF(r.X+15,r.Y+15); };
     auto plat=[&](int id,const wchar_t* s,bool vif){ Rf r=zone(id); if (!r.Width) return; boite(g,r,16,vif?mel(t.accent,hx(0xFFFFFF),gChaud[id]*.15f):mel(t.carte,t.survol,gChaud[id]),vif?Color(0,0,0,0):t.bord); ecrire(g,s,r,13,vif?t.surAccent:t.texte,vif,1); };
     plat(Z_MAJ,L"Mettre à jour",true);
@@ -485,9 +485,30 @@ void dessiner(Graphics& g) {
             ecrire(g,L"Sans config (ma vraie voix)",r,14,a?t.surAccent:t.texte,a,1);
         }
         interrupteur(g,Z_ECOUTE,L"M'entendre dans mon casque",gEcoutes);
-        boite(g,Rf(24,628+gBas,412,42),20,t.carte,t.bord);
-        for (int i=0;i<3;i++) { Rf r=zone(Z_THEME+i); if (!r.Width) r=Rf(28+i*136,632+gBas,132,34); bool a=i==gTheme;
+        { Rf r(24,624+gBas,412,40); boite(g,r,18,mel(t.carte,t.survol,gChaud[Z_AIDE]),mel(t.bord,t.accent,gChaud[Z_AIDE]*.8f)); ecrire(g,L"On ne t'entend pas ?",r,14,t.texte,true,1); }
+        boite(g,Rf(24,676+gBas,412,42),20,t.carte,t.bord);
+        for (int i=0;i<3;i++) { Rf r=zone(Z_THEME+i); if (!r.Width) r=Rf(28+i*136,680+gBas,132,34); bool a=i==gTheme;
             boite(g,r,16,a?t.accent:alpha(t.survol,gChaud[Z_THEME+i]),Color(0,0,0,0)); ecrire(g,THEMES[i].nom,r,13.5f,a?t.surAccent:t.texte,a,1); }
+    } else if (gPage==2) {
+        int v=choisie(); wstring nom=gReglages.actif&&v>=0?L"« "+gVoix[v].nom+L" »":L"ta vraie voix"; float y=112;
+        auto section=[&](const wchar_t* s){ ecrire(g,s,Rf(26,y,408,24),15.5f,t.texte,true); y+=32; };
+        auto controle=[&](bool ok, const wstring& oui, const wstring& non){
+            SolidBrush b(ok?hx(gTheme==1?0x1E8E4E:0x4CC97F):hx(gTheme==1?0xC62828:0xFF6B6B)); g.FillEllipse(&b,26.f,y+1,20.f,20.f); Color c=gTheme==1?hx(0xFFFFFF):hx(0x10201A);
+            if (ok) trait(g,c,2.2f,{{31,y+11},{35,y+15},{42,y+7}}); else { trait(g,c,2.2f,{{32,y+7},{40,y+15}}); trait(g,c,2.2f,{{40,y+7},{32,y+15}}); }
+            ecrire(g,ok?oui:non,Rf(56,y+1,378,36),14,t.texte,false,0,0,true); y+=ok?29:43; };
+        section(L"Dans My Voice");
+        controle(gMarche,L"My Voice est allumé",L"My Voice est éteint : appuie sur le gros bouton.");
+        if (gMarche) controle(!gSilence,L"Ton micro est capté",L"Ton micro ne donne aucun son : regarde le bouton du casque et NGENUITY.");
+        controle(estCable(nomChoix(1)),L"La voix part vers le câble",L"La voix ne part pas vers le câble : choisis « CABLE Input » dans les réglages.");
+        y+=12; section(L"Dans Discord : Paramètres > Voix et vidéo");
+        auto ligne=[&](const wchar_t* a, const wstring& b, bool fort){ Rf q(24,y,412,64); boite(g,q,18,t.carte,fort?t.accent:t.bord); ecrire(g,a,Rf(38,y+9,384,20),14,t.texte,true); ecrire(g,b,Rf(38,y+28,384,34),12.5f,t.doux,false,0,0,true); y+=71; };
+        bool vm=contient(nomChoix(1),L"voicemeeter");
+        ligne(vm?L"Micro : VoiceMeeter Output":L"Micro : CABLE Output",L"Pas ton casque directement, sinon l'effet ne passe pas.",false);
+        bool effet=gReglages.actif;
+        ligne(effet?L"Profil d'entrée audio : Studio":L"Profil d'entrée audio : au choix",effet?L"Pour "+nom+L", c'est obligatoire : « Isolement de la voix » prend l'effet pour du bruit et le coupe.":wstring(L"Avec ta vraie voix, « Isolement de la voix » marche aussi."),effet);
+        ligne(L"Appuyer pour parler : désactivé",L"Si tu le laisses activé, tiens la touche pendant que tu parles.",false);
+        ligne(L"Haut-parleur : ton casque",L"Jamais CABLE Input, sinon les autres s'entendent en écho.",false);
+        ligne(L"Micro et casque : pas en sourdine",L"Les deux icônes en bas à gauche de Discord ne doivent pas être rouges.",false);
     } else {
         champ(g,Z_SORTIE,L"Envoyer la voix vers"); champ(g,Z_CASQUE,L"Mon casque");
         for (int i=0;i<5;i++) {
@@ -529,7 +550,7 @@ void rendre() {
 }
 
 void dimensionner() {      // la fenêtre grandit avec le nombre de voix
-    int rang=std::max(2,((int)gVoix.size()+2)/3); gBas=(rang-2)*72; HAUT=690+gBas; gSale=true;
+    int rang=std::max(2,((int)gVoix.size()+2)/3); gBas=(rang-2)*72; HAUT=738+gBas; gSale=true;
     HDC dc=GetDC(0); int ecran=GetDeviceCaps(dc,LOGPIXELSX); RECT z; SystemParametersInfoW(SPI_GETWORKAREA,0,&z,0);
     gDpi=std::min<int>(ecran,std::max<int>(72,(z.bottom-z.top)*96/HAUT));    // tient toujours à l'écran
     int W=S(LARG), H=S(HAUT); static HBITMAP bm=0; static int w0=0,h0=0;
@@ -561,6 +582,7 @@ void prendre(int id) {
     case Z_MICRO: case Z_SORTIE: case Z_CASQUE: ouvrirListe(id); break;
     case Z_ECOUTE: gEcoutes=!gEcoutes; if (gMarche) demarrer(); break;
     case Z_MAJ: appliquerMaj(); break;
+    case Z_AIDE: gPage=2; break;
     case Z_GARDER: enregistrer(); break;
     case Z_DEFAUT: parDefautVoix(); break;
     case Z_NOUVELLE: garderVoix(); break;
