@@ -1,0 +1,650 @@
+// My Voice pour Windows : modificateur de micro, avec mises à jour depuis GitHub.
+#define UNICODE
+#define _UNICODE
+#define _WIN32_WINNT 0x0A00
+#define NOMINMAX
+#include <windows.h>
+#include <windowsx.h>
+#include <dwmapi.h>
+#include <algorithm>
+namespace Gdiplus { using std::min; using std::max; }
+#include <objidl.h>
+#include <gdiplus.h>
+#include <shlobj.h>
+#include <string>
+#include <vector>
+#include <cwctype>
+#include <winhttp.h>
+#include <bcrypt.h>
+#include <shobjidl.h>
+#include "../dsp.h"
+#include "version.h"
+#ifndef ATTENTE
+#define ATTENTE 60000
+#endif
+#ifndef HOTE
+#define HOTE L"yrrrrr7.github.io"
+#define PORT 443
+#define CHEMIN L"/myvoice/"
+#endif
+#define MA_NO_DECODING
+#define MA_NO_ENCODING
+#define MA_NO_ENGINE
+#define MA_NO_NODE_GRAPH
+#define MA_NO_RESOURCE_MANAGER
+#define MINIAUDIO_IMPLEMENTATION
+#include "miniaudio.h"
+using std::wstring;
+
+// ---------- audio
+struct Verrou { CRITICAL_SECTION c; Verrou(){InitializeCriticalSection(&c);} void prendre(){EnterCriticalSection(&c);} void rendre(){LeaveCriticalSection(&c);} };
+Verrou gVerrou; Reglages gReglages;
+
+struct File {   // réserve entre deux appareils qui n'ont pas la même horloge
+    static const int MAXI=3840, RES=960; float d[MAXI+BLOC]; int n=0; bool pret=false; Verrou v;
+    void vider() { v.prendre(); n=0; pret=false; v.rendre(); }
+    void ajouter(const float* x) {
+        v.prendre(); memcpy(d+n,x,BLOC*sizeof(float)); n+=BLOC;
+        if (n>MAXI) { memmove(d,d+n-RES,RES*sizeof(float)); n=RES; }
+        v.rendre();
+    }
+    void lire(float* o, int k) {
+        v.prendre();
+        if (!pret && n>=std::max(RES,k)) pret=true;
+        if (!pret || n<k) { pret=false; memset(o,0,k*sizeof(float)); }
+        else { memcpy(o,d,k*sizeof(float)); n-=k; memmove(d,d+k,n*sizeof(float)); }
+        v.rendre();
+    }
+};
+struct Appareil { wstring nom; ma_device_id id; bool defaut; };
+std::vector<Appareil> gMicros, gSorties;
+ma_context gCtx; bool gCtxOk=false;
+ma_device gDev[3]; int gNbDev=0;
+File gFiles[2]; int gNbFiles=0;
+Moteur* gMoteur=nullptr; float gBloc[BLOC]; int gRempli=0;
+
+wstring large(const char* s) { int n=MultiByteToWideChar(CP_UTF8,0,s,-1,0,0); wstring w(n,0); MultiByteToWideChar(CP_UTF8,0,s,-1,&w[0],n); w.resize(n?n-1:0); return w; }
+wstring minus(wstring s) { for (auto& c:s) c=towlower(c); return s; }
+bool contient(const wstring& s, const wchar_t* t) { return minus(s).find(t)!=wstring::npos; }
+bool estCable(const wstring& s) { return contient(s,L"vb-audio")||contient(s,L"voicemeeter")||contient(s,L"cable input")||contient(s,L"cable output"); }
+
+void rappelMicro(ma_device*, void*, const void* in, ma_uint32 n) {
+    const float* x=(const float*)in; if (!x) return;
+    for (ma_uint32 i=0;i<n;i++) {
+        gBloc[gRempli++]=x[i];
+        if (gRempli==BLOC) {
+            gRempli=0; gVerrou.prendre(); Reglages r=gReglages; gVerrou.rendre();
+            float y[BLOC]; gMoteur->traiter(gBloc,y,r);
+            for (int k=0;k<gNbFiles;k++) gFiles[k].ajouter(y);
+        }
+    }
+}
+void rappelSortie(ma_device* d, void* out, const void*, ma_uint32 n) {
+    float* o=(float*)out; File* f=(File*)d->pUserData;
+    while (n) { int k=std::min<ma_uint32>(n,BLOC); f->lire(o,k); o+=k; n-=k; }
+}
+void arreterAudio() { while (gNbDev>0) ma_device_uninit(&gDev[--gNbDev]); delete gMoteur; gMoteur=nullptr; }
+bool ouvrir(bool micro, ma_device_id* id, File* f, ma_result& err) {
+    ma_device_config c=ma_device_config_init(micro?ma_device_type_capture:ma_device_type_playback);
+    (micro?c.capture.pDeviceID:c.playback.pDeviceID)=id;
+    (micro?c.capture.format:c.playback.format)=ma_format_f32;
+    (micro?c.capture.channels:c.playback.channels)=1;
+    c.sampleRate=FREQ; c.periodSizeInFrames=BLOC; c.performanceProfile=ma_performance_profile_low_latency;
+    c.dataCallback=micro?rappelMicro:rappelSortie; c.pUserData=f;
+    err=ma_device_init(&gCtx,&c,&gDev[gNbDev]);
+    if (err==MA_SUCCESS) gNbDev++;
+    return err==MA_SUCCESS;
+}
+bool demarrerAudio(Appareil& micro, std::vector<Appareil*> sorties, ma_result& err) {
+    arreterAudio(); gMoteur=new Moteur; gRempli=0; gNbFiles=(int)sorties.size();
+    bool ok=true;
+    for (int k=0;k<gNbFiles && ok;k++) { gFiles[k].vider(); ok=ouvrir(false,&sorties[k]->id,&gFiles[k],err); }
+    ok = ok && ouvrir(true,&micro.id,nullptr,err);
+    for (int k=0;k<gNbDev && ok;k++) { err=ma_device_start(&gDev[k]); ok=err==MA_SUCCESS; }
+    if (!ok) arreterAudio();
+    return ok;
+}
+void lister() {
+    gMicros.clear(); gSorties.clear();
+    if (!gCtxOk) return;
+    ma_device_info *p,*c; ma_uint32 np,nc;
+    if (ma_context_get_devices(&gCtx,&p,&np,&c,&nc)!=MA_SUCCESS) return;
+    for (ma_uint32 i=0;i<nc;i++) gMicros.push_back({large(c[i].name),c[i].id,c[i].isDefault!=0});
+    for (ma_uint32 i=0;i<np;i++) gSorties.push_back({large(p[i].name),p[i].id,p[i].isDefault!=0});
+}
+
+// ---------- fenêtre, entièrement dessinée
+using namespace Gdiplus;
+const int LARG=460; int HAUT=690, gBas=0;      // gBas : hauteur ajoutée par les rangées de voix en plus
+typedef RectF Rf;
+struct Theme { const wchar_t* nom; Color haut,bas,carte,survol,bord,texte,doux,accent,surAccent,lueur; };
+Color hx(unsigned v, int a=255) { return Color(a,v>>16&255,v>>8&255,v&255); }
+const Theme THEMES[3]={
+ {L"Sombre",hx(0x22242D),hx(0x111217),hx(0x2A2D37),hx(0x373B48),hx(0x3B3F4C),hx(0xF4F3F0),hx(0xA9ADBB),hx(0xF0A63A),hx(0x1B1408),hx(0xF0A63A)},
+ {L"Clair",hx(0xFBFBFD),hx(0xE3E8F1),hx(0xFFFFFF),hx(0xEFF3FA),hx(0xCDD5E2),hx(0x1C2433),hx(0x566076),hx(0x2456D6),hx(0xFFFFFF),hx(0x5B8CFF)},
+ {L"Noël",hx(0x17503D),hx(0x08231B),hx(0x1B4A3A),hx(0x256150),hx(0x35705C),hx(0xFFF8EA),hx(0xB5D0C2),hx(0xD62B3F),hx(0xFFFFFF),hx(0xFFC857)}};
+struct Voix { wstring id, nom; double hauteur=0, config=0, basses=0, volume=0; bool robot=false; int icone=0; bool perso=false; };
+std::vector<Voix> gVoix;
+wstring gId;     // dernière voix choisie, pour départager deux voix identiques
+struct Curseur { const wchar_t *cle,*nom,*unite; double mini,maxi,pas; double Reglages::*val; };
+const Curseur CUR[5]={{L"config",L"Effet config",L"%",0,100,5,&Reglages::config},{L"hauteur",L"Hauteur de la voix",L"demi-tons",-12,12,.5,&Reglages::hauteur},
+                {L"basses",L"Basses en plus",L"dB",0,12,.5,&Reglages::basses},{L"volume",L"Volume",L"dB",-20,20,.5,&Reglages::volume},
+                {L"bruit",L"Coupe-bruit",L"dB",-60,-20,1,&Reglages::bruit}};
+enum { Z_FERMER=1,Z_REDUIRE,Z_REGLAGES,Z_START,Z_MICRO,Z_SORTIE,Z_CASQUE,Z_ECOUTE,Z_ACTIF,Z_NORMAL,Z_MAJ,Z_THEME,Z_GARDER=16,Z_EFFACER,Z_VOIX=20,Z_CUR=40,Z_ITEM=50,Z_MAX=150 };
+struct Zone { int id; Rf r; };
+std::vector<Zone> gZones;
+HWND gWnd; wstring gIni, gEtat; int gDpi=96, gTheme=2, gPage=0, gSurvol=0, gFocus=0, gTire=-1, gListe=0, gDefile=0;
+int gChoix[3]={-1,-1,-1};                       // micro, sortie, casque
+bool gSale=true, gFigeSale=true, gMarche=false, gEcoutes=false, gClavier=false, gAnime=true, gSuivi=false;
+float gChaud[Z_MAX]={0}, gLueur=0, gNiv=0, gT=0; DWORD gAvant=0;
+HDC gMem=0; DWORD *gPix=0,*gCouche=0,*gFondPix=0,*gCible=0; int gFondTheme=-1;
+struct Flocon { float x,y,r,v,p; } gNeige[46];
+const Theme& T() { return THEMES[gTheme]; }
+int S(int v) { return MulDiv(v,gDpi,96); }
+std::vector<Appareil>& table(int k) { return k==0?gMicros:gSorties; }
+wstring nomChoix(int k) { auto& v=table(k); int i=gChoix[k]; return i>=0&&i<(int)v.size()?v[i].nom:L""; }
+wstring lireIni(const wchar_t* k) { wchar_t b[512]; GetPrivateProfileStringW(L"MaVoix",k,L"",b,512,gIni.c_str()); return b; }
+void ecrireIni(const wchar_t* k, const wstring& v) { WritePrivateProfileStringW(L"MaVoix",k,v.c_str(),gIni.c_str()); }
+Color mel(Color a, Color b, float t) { auto f=[&](int x,int y){return (BYTE)(x+(y-x)*t);}; return Color(f(a.GetA(),b.GetA()),f(a.GetR(),b.GetR()),f(a.GetG(),b.GetG()),f(a.GetB(),b.GetB())); }
+Color alpha(Color c, float a) { return Color((BYTE)(255*std::min(1.f,std::max(0.f,a))),c.GetR(),c.GetG(),c.GetB()); }
+
+// ---- logique
+void majEtat() {
+    if (gMicros.empty()) { gEtat=L"Branche un micro pour commencer."; return; }
+    wstring s=nomChoix(1);
+    if (!estCable(s)) gEtat=gMarche?L"Tu t'entends dans ton casque.":L"Sans micro virtuel, l'effet s'entend seulement dans ton casque.";
+    else if (!gMarche) gEtat=L"Appuie sur le bouton, puis parle.";
+    else if (contient(s,L"voicemeeter")) gEtat=L"Active B1 dans VoiceMeeter, puis choisis « VoiceMeeter Output » dans Discord.";
+    else gEtat=L"Dans Discord ou ton jeu, choisis le micro « CABLE Output ».";
+}
+void demarrer() {
+    int m=gChoix[0], s=gChoix[1], c=gChoix[2];
+    if (m<0||s<0) { MessageBoxW(gWnd,L"Il faut un micro et un casque branchés.",L"My Voice",MB_ICONWARNING); return; }
+    std::vector<Appareil*> v={&gSorties[s]};
+    if (gEcoutes && c>=0 && c!=s) v.push_back(&gSorties[c]);
+    ma_result e; gMarche=demarrerAudio(gMicros[m],v,e); majEtat();
+    if (!gMarche) {
+        wstring t=L"Impossible d'ouvrir l'audio ("+large(ma_result_description(e))+L").\n\nVérifie que le micro est branché et autorisé dans Windows : Paramètres > Confidentialité et sécurité > Microphone.";
+        MessageBoxW(gWnd,t.c_str(),L"My Voice",MB_ICONERROR);
+    }
+}
+void arreter() { arreterAudio(); gMarche=false; majEtat(); }
+int trouver(std::vector<Appareil>& v, const wstring& n) { for (int i=0;i<(int)v.size();i++) if (!n.empty()&&v[i].nom==n) return i; return -1; }
+int parDefaut(std::vector<Appareil>& v) {   // jamais un câble : la voix tournerait en boucle
+    int r=-1; for (int i=0;i<(int)v.size();i++) if (!estCable(v[i].nom)&&(r<0||v[i].defaut)) r=i;
+    return r<0&&!v.empty()?0:r;
+}
+void appareils(const wstring& mic, const wstring& sor, const wstring& cas) {
+    lister();
+    gChoix[0]=trouver(gMicros,mic); if (gChoix[0]<0) gChoix[0]=parDefaut(gMicros);
+    gChoix[2]=trouver(gSorties,cas); if (gChoix[2]<0) gChoix[2]=parDefaut(gSorties);
+    gChoix[1]=estCable(sor)?trouver(gSorties,sor):-1;    // un câble installé depuis est pris tout seul
+    for (const wchar_t* t:{L"cable input",L"voicemeeter"}) for (int i=0;i<(int)gSorties.size()&&gChoix[1]<0;i++) if (contient(gSorties[i].nom,t)) gChoix[1]=i;
+    if (gChoix[1]<0) gChoix[1]=gChoix[2];
+    majEtat();
+}
+void charger() {
+    appareils(lireIni(L"micro"),lireIni(L"sortie"),lireIni(L"casque"));
+    for (auto& c:CUR) { wstring v=lireIni(c.cle); if (!v.empty()) gReglages.*c.val=std::min(std::max(_wtof(v.c_str()),c.mini),c.maxi); }
+    gReglages.robot=lireIni(L"robot")==L"1"; gReglages.actif=lireIni(L"actif")!=L"0"; wstring t=lireIni(L"theme"); if (!t.empty()) gTheme=std::min(2,std::max(0,_wtoi(t.c_str())));
+}
+void sauver() {
+    ecrireIni(L"micro",nomChoix(0)); ecrireIni(L"sortie",nomChoix(1)); ecrireIni(L"casque",nomChoix(2));
+    for (auto& c:CUR) { wchar_t t[32]; swprintf(t,32,L"%g",gReglages.*c.val); ecrireIni(c.cle,t); }
+    ecrireIni(L"robot",gReglages.robot?L"1":L"0"); ecrireIni(L"actif",gReglages.actif?L"1":L"0"); ecrireIni(L"theme",std::to_wstring(gTheme)); ecrireIni(L"voix",gId);
+}
+bool pareille(int i) { auto& v=gVoix[i]; auto& r=gReglages; return r.actif&&v.hauteur==r.hauteur&&v.config==r.config&&v.basses==r.basses&&v.robot==r.robot; }
+void regler(int i, double v) { auto& c=CUR[i]; v=std::min(c.maxi,std::max(c.mini,std::round(v/c.pas)*c.pas)); gVerrou.prendre(); gReglages.*c.val=v; gVerrou.rendre(); }
+
+bool voixActive(int i) {
+    if (!pareille(i)) return false; if (gVoix[i].id==gId) return true;
+    for (int k=0;k<(int)gVoix.size();k++) if (pareille(k)&&(gVoix[k].id==gId||k<i)) return false;
+    return true;
+}
+// ---- voix : liste officielle (voix.json) et voix perso
+const char* VOIX_DEPART=
+#include "voix_depart.h"
+;
+void dimensionner();
+wstring champJson(const wstring& o, const wchar_t* cle) {
+    wstring k=wstring(L"\"")+cle+L"\""; size_t p=o.find(k);
+    for (;p!=wstring::npos;p=o.find(k,p+1)) { size_t q=o.find_first_not_of(L" \t\r\n",p+k.size()); if (q!=wstring::npos&&o[q]==L':') { p=q; break; } }     // une clé, pas une valeur
+    if (p==wstring::npos) return L""; p=o.find_first_not_of(L" \t\r\n",p+1); if (p==wstring::npos) return L"";
+    if (o[p]!=L'"') return o.substr(p,o.find_first_of(L",}\r\n",p)-p);
+    wstring t; for (p++;p<o.size()&&o[p]!=L'"';p++) { if (o[p]==L'\\'&&p+1<o.size()) p++; t+=o[p]; } return t;
+}
+double borne(double v, double a, double b) { return v>=a?(v<=b?v:b):a; }
+std::vector<Voix> lireVoix(const char* json) {
+    std::vector<Voix> l; wstring t=large(json); size_t p=0;
+    while ((p=t.find(L'{',p))!=wstring::npos && l.size()<9) {
+        size_t f=t.find(L'}',p); if (f==wstring::npos) break; wstring o=t.substr(p,f-p+1); p=f; Voix v;
+        auto n=[&](const wchar_t* k,double a,double b){ return borne(_wtof(champJson(o,k).c_str()),a,b); };
+        v.id=champJson(o,L"id"); v.nom=champJson(o,L"nom").substr(0,24); v.hauteur=n(L"hauteur",-12,12); v.config=n(L"config",0,100); v.basses=n(L"basses",0,12); v.volume=n(L"volume",-20,20);
+        v.robot=champJson(o,L"robot").substr(0,4)==L"true"; wstring i=champJson(o,L"icone");
+        v.icone=i==L"onde"?3:i==L"demon"?4:i==L"robot"?5:i==L"config"?(v.config<100?2:v.hauteur<0?1:0):6;
+        if (!v.id.empty()&&!v.nom.empty()) l.push_back(v);
+    }
+    return l;
+}
+void mettreVoix(int i) { auto& v=gVoix[i]; gId=v.id; gVerrou.prendre(); auto& r=gReglages; r.hauteur=v.hauteur; r.config=v.config; r.basses=v.basses; r.volume=v.volume; r.robot=v.robot; r.actif=true; gVerrou.rendre(); }
+std::vector<Voix> persos() { std::vector<Voix> l; for (auto& v:gVoix) if (v.perso) l.push_back(v); return l; }
+void garderPersos() {
+    auto l=persos(); for (int i=0;i<3;i++) { wchar_t k[16], t[128]=L""; swprintf(k,16,L"perso%d",i+1);
+        if (i<(int)l.size()) swprintf(t,128,L"%ls|%g|%g|%g|%g|%d",l[i].nom.c_str(),l[i].hauteur,l[i].config,l[i].basses,l[i].volume,(int)l[i].robot); ecrireIni(k,t); }
+}
+void poserVoix(std::vector<Voix> l) {          // garde la voix choisie, même si ses réglages viennent de changer
+    int a=-1; for (int i=0;i<(int)gVoix.size();i++) if (gVoix[i].id.size()&&voixActive(i)) { a=i; break; }
+    wstring id=a>=0?gVoix[a].id:L""; auto p=persos(); gVoix=l; for (auto& v:p) gVoix.push_back(v);
+    for (int i=0;i<(int)gVoix.size();i++) if (id.size()&&gVoix[i].id==id&&!voixActive(i)) mettreVoix(i);
+    dimensionner();
+}
+void chargerVoix() {
+    gVoix=lireVoix(VOIX_DEPART); gId=lireIni(L"voix");
+    for (int i=1;i<=3;i++) { wchar_t k[16]; swprintf(k,16,L"perso%d",i); wstring t=lireIni(k); size_t b=t.find(L'|'); if (b==wstring::npos) continue;
+        Voix v; int rob=0; v.nom=t.substr(0,b); if (swscanf(t.c_str()+b+1,L"%lf|%lf|%lf|%lf|%d",&v.hauteur,&v.config,&v.basses,&v.volume,&rob)!=5) continue;
+        v.robot=rob; v.perso=true; v.icone=6; v.id=k; gVoix.push_back(v); }
+}
+void garderVoix() {
+    auto l=persos(); if (l.size()>=3) { MessageBoxW(gWnd,L"Tu as déjà 3 voix perso. Choisis-en une et supprime-la pour faire de la place.",L"My Voice",MB_ICONINFORMATION); return; }
+    int n=1; for (bool pris=true;pris;) { pris=false; for (auto& v:l) if (v.nom==L"Perso "+std::to_wstring(n)) { pris=true; n++; break; } }
+    Voix v; auto& r=gReglages; v.hauteur=r.hauteur; v.config=r.config; v.basses=r.basses; v.volume=r.volume; v.robot=r.robot; v.perso=true; v.icone=6; v.nom=L"Perso "+std::to_wstring(n); v.id=L"perso"+std::to_wstring(n);
+    gId=v.id; gVoix.push_back(v); garderPersos(); dimensionner(); gPage=0;
+}
+int persoActive() { if (gReglages.actif) for (int i=0;i<(int)gVoix.size();i++) if (gVoix[i].perso&&voixActive(i)) return i; return -1; }
+
+// ---- mises à jour : un fil à part regarde GitHub toutes les minutes
+const UINT WM_VOIX=WM_APP+1, WM_MAJ=WM_APP+2; bool gMajPrete=false; HANDLE gMutex=0; ULONGLONG gDebut=0;
+bool telecharger(const wchar_t* fichier, std::string& r) {
+    r.clear(); bool ok=false; HINTERNET s=WinHttpOpen(L"MyVoice",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,0,0,0); if (!s) return false;
+    WinHttpSetTimeouts(s,8000,8000,8000,20000); HINTERNET c=WinHttpConnect(s,HOTE,PORT,0);
+    wstring u=wstring(CHEMIN)+fichier+L"?t="+std::to_wstring(GetTickCount64());
+    HINTERNET q=c?WinHttpOpenRequest(c,L"GET",u.c_str(),0,0,0,PORT==443?WINHTTP_FLAG_SECURE:0):0; DWORD st=0,n=sizeof st;
+    if (q&&WinHttpSendRequest(q,0,0,0,0,0,0)&&WinHttpReceiveResponse(q,0)&&WinHttpQueryHeaders(q,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,0,&st,&n,0)&&st==200) {
+        char b[16384]; ok=true; for (;;) { if (!WinHttpReadData(q,b,sizeof b,&n)) { ok=false; break; } if (!n) break; r.append(b,n); if (r.size()>32<<20) { ok=false; break; } }
+    }
+    if (q) WinHttpCloseHandle(q); if (c) WinHttpCloseHandle(c); WinHttpCloseHandle(s); return ok;
+}
+wstring empreinte(const std::string& d) {
+    BCRYPT_ALG_HANDLE a; BYTE h[32]; wstring t; if (BCryptOpenAlgorithmProvider(&a,BCRYPT_SHA256_ALGORITHM,0,0)) return t; BCRYPT_HASH_HANDLE x;
+    if (!BCryptCreateHash(a,&x,0,0,0,0,0)) { BCryptHashData(x,(PUCHAR)d.data(),(ULONG)d.size(),0); if (!BCryptFinishHash(x,h,32,0)) for (BYTE b:h) { wchar_t c[3]; swprintf(c,3,L"%02x",b); t+=c; } BCryptDestroyHash(x); }
+    BCryptCloseAlgorithmProvider(a,0); return t;
+}
+wstring monChemin() { wchar_t p[MAX_PATH]; GetModuleFileNameW(0,p,MAX_PATH); return p; }
+bool ecrireFichier(const wstring& f, const std::string& d) { HANDLE h=CreateFileW(f.c_str(),GENERIC_WRITE,0,0,CREATE_ALWAYS,0,0); if (h==INVALID_HANDLE_VALUE) return false; DWORD n=0; bool ok=WriteFile(h,d.data(),(DWORD)d.size(),&n,0)&&n==d.size(); CloseHandle(h); return ok; }
+DWORD WINAPI filMaj(void*) {
+    std::string avant; bool prete=false;
+    for (;;) {
+        std::string d;
+        if (telecharger(L"voix.json",d)&&d!=avant) { avant=d; auto* l=new std::vector<Voix>(lireVoix(d.c_str())); if (l->empty()||!PostMessageW(gWnd,WM_VOIX,0,(LPARAM)l)) delete l; }
+        if (!prete&&telecharger(L"version.json",d)) {
+            wstring j=large(d.c_str()), sha=champJson(j,L"sha256"); int v=_wtoi(champJson(j,L"version").c_str()); std::string exe;
+            if (v>VERSION&&sha.size()==64&&telecharger(L"MyVoice.exe",exe)&&empreinte(exe)==sha&&ecrireFichier(monChemin()+L".new",exe)) { prete=true; PostMessageW(gWnd,WM_MAJ,v,0); }
+        }
+        Sleep(ATTENTE);
+    }
+}
+void sauver();
+bool lancer(const wstring& exe, const wchar_t* arg) { wstring c=L"\""+exe+L"\" "+arg; STARTUPINFOW s={sizeof s}; PROCESS_INFORMATION p; if (!CreateProcessW(exe.c_str(),&c[0],0,0,0,0,0,0,&s,&p)) return false; CloseHandle(p.hThread); CloseHandle(p.hProcess); return true; }
+void appliquerMaj() {
+    wstring m=monChemin(); bool marche=gMarche; DeleteFileW((m+L".old").c_str());
+    if (!MoveFileW(m.c_str(),(m+L".old").c_str())) { gMajPrete=false; return; }
+    if (!MoveFileW((m+L".new").c_str(),m.c_str())) { MoveFileW((m+L".old").c_str(),m.c_str()); gMajPrete=false; return; }
+    sauver(); arreterAudio(); if (gMutex) CloseHandle(gMutex); gMutex=0; lancer(m,marche?L"/marche":L""); ExitProcess(0);
+}
+
+// ---- installation : une copie dans le dossier de l'utilisateur, des raccourcis, et de quoi désinstaller
+const wchar_t* CLE=L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MyVoice";
+wstring dossier(int id) { wchar_t p[MAX_PATH]=L""; SHGetFolderPathW(0,id,0,0,p); return p; }
+wstring cheminInstalle() { return dossier(CSIDL_LOCAL_APPDATA)+L"\\MyVoice\\MyVoice.exe"; }
+void raccourci(const wstring& lnk, const wstring& exe) {
+    IShellLinkW* l=0; if (FAILED(CoCreateInstance(CLSID_ShellLink,0,CLSCTX_INPROC_SERVER,IID_IShellLinkW,(void**)&l))) return;
+    l->SetPath(exe.c_str()); l->SetDescription(L"Modificateur de voix"); IPersistFile* f=0; if (SUCCEEDED(l->QueryInterface(IID_IPersistFile,(void**)&f))) { f->Save(lnk.c_str(),1); f->Release(); } l->Release();
+}
+bool installer() {
+    wstring d=cheminInstalle(); CreateDirectoryW((dossier(CSIDL_LOCAL_APPDATA)+L"\\MyVoice").c_str(),0); DeleteFileW((d+L".old").c_str()); MoveFileW(d.c_str(),(d+L".old").c_str());
+    if (!CopyFileW(monChemin().c_str(),d.c_str(),0)) { MoveFileW((d+L".old").c_str(),d.c_str()); return false; }
+    DeleteFileW((d+L":Zone.Identifier").c_str()); CoInitialize(0); raccourci(dossier(CSIDL_DESKTOPDIRECTORY)+L"\\My Voice.lnk",d); raccourci(dossier(CSIDL_PROGRAMS)+L"\\My Voice.lnk",d);
+    HKEY k; if (!RegCreateKeyExW(HKEY_CURRENT_USER,CLE,0,0,0,KEY_WRITE,0,&k,0)) {
+        auto t=[&](const wchar_t* n,const wstring& v){ RegSetValueExW(k,n,0,REG_SZ,(const BYTE*)v.c_str(),(DWORD)(v.size()+1)*2); };
+        t(L"DisplayName",L"My Voice"); t(L"DisplayIcon",d); t(L"UninstallString",L"\""+d+L"\" /desinstaller"); DWORD u=1; RegSetValueExW(k,L"NoModify",0,REG_DWORD,(BYTE*)&u,4); RegSetValueExW(k,L"NoRepair",0,REG_DWORD,(BYTE*)&u,4); RegCloseKey(k); }
+    return true;
+}
+void desinstaller() {
+    if (MessageBoxW(0,L"Désinstaller My Voice de ce PC ?",L"My Voice",MB_YESNO|MB_ICONQUESTION)!=IDYES) return;
+    HWND w=FindWindowW(L"MyVoice",0); if (w) { SendMessageTimeoutW(w,WM_CLOSE,0,0,SMTO_ABORTIFHUNG,3000,0); Sleep(500); }
+    DeleteFileW((dossier(CSIDL_DESKTOPDIRECTORY)+L"\\My Voice.lnk").c_str()); DeleteFileW((dossier(CSIDL_PROGRAMS)+L"\\My Voice.lnk").c_str()); RegDeleteKeyW(HKEY_CURRENT_USER,CLE);
+    wstring d=cheminInstalle(), dir=dossier(CSIDL_LOCAL_APPDATA)+L"\\MyVoice"; DeleteFileW((d+L".old").c_str()); DeleteFileW((d+L".new").c_str());
+    wstring c=L"cmd.exe /c ping -n 3 127.0.0.1 >nul & del \""+d+L"\" & rmdir \""+dir+L"\""; STARTUPINFOW s={sizeof s}; PROCESS_INFORMATION p; if (CreateProcessW(0,&c[0],0,0,0,CREATE_NO_WINDOW,0,0,&s,&p)) { CloseHandle(p.hThread); CloseHandle(p.hProcess); }
+    MessageBoxW(0,L"My Voice est désinstallé.",L"My Voice",MB_ICONINFORMATION);
+}
+
+// ---- placement
+Rf champListe(int id) { return id==Z_MICRO?Rf(24,322,412,42):id==Z_SORTIE?Rf(24,108,412,42):Rf(24,182,412,42); }
+const int VUS=6;
+void placer() {
+    gZones.clear();
+    auto z=[](int id,float x,float y,float l,float h){ gZones.push_back({id,Rf(x,y,l,h)}); };
+    z(Z_FERMER,418,9,30,30); z(Z_REDUIRE,384,9,30,30); z(Z_REGLAGES,340,9,30,30); if (gMajPrete) z(Z_MAJ,204,9,124,30);
+    if (gListe) {
+        gZones.clear(); Rf c=champListe(gListe); int n=(int)table(gListe-Z_MICRO).size();
+        for (int i=0;i<std::min(n,VUS);i++) z(Z_ITEM+i+gDefile,c.X+5,c.Y+c.Height+11+i*38,c.Width-10,38);
+        return;
+    }
+    if (gPage==0) {
+        z(Z_START,172,98,116,116); z(Z_MICRO,24,322,412,42);
+        for (int i=0;i<(int)gVoix.size();i++) z(Z_VOIX+i,24+(i%3)*140,380+(i/3)*72,132,64);
+        z(Z_NORMAL,24,524+gBas,412,42); z(Z_ECOUTE,24,578+gBas,412,36); for (int i=0;i<3;i++) z(Z_THEME+i,28+i*136,632+gBas,132,34);
+    } else {
+        z(Z_SORTIE,24,108,412,42); z(Z_CASQUE,24,182,412,42);
+        for (int i=0;i<5;i++) z(Z_CUR+i,24,244+i*61,412,50);
+        z(Z_ACTIF,24,562,412,36); z(Z_GARDER,24,614,persoActive()>=0?202:412,42); if (persoActive()>=0) z(Z_EFFACER,234,614,202,42);
+    }
+}
+int sous(float x, float y) { for (auto& z:gZones) if (z.r.Contains(x,y)) return z.id; return 0; }
+Rf zone(int id) { for (auto& z:gZones) if (z.id==id) return z.r; return Rf(); }
+
+// ---- dessin
+void arrondi(GraphicsPath& p, Rf r, float d) { d=std::min(d,std::min(r.Width,r.Height)); p.AddArc(r.X,r.Y,d,d,180,90); p.AddArc(r.GetRight()-d,r.Y,d,d,270,90); p.AddArc(r.GetRight()-d,r.GetBottom()-d,d,d,0,90); p.AddArc(r.X,r.GetBottom()-d,d,d,90,90); p.CloseFigure(); }
+void boite(Graphics& g, Rf r, float d, Color fond, Color bord) { GraphicsPath p; arrondi(p,r,d); SolidBrush b(fond); g.FillPath(&b,&p); if (bord.GetA()) { Pen n(bord,1); g.DrawPath(&n,&p); } }
+inline int trame(int x, int y) { static const BYTE m[16]={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5}; return m[(y&3)*4+(x&3)]*16; }   // évite les paliers dans les dégradés
+void halo(Graphics& g, float x, float y, float r, Color c, float a) {
+    if (a<=.01f) return;
+    g.Flush(FlushIntentionSync); float k=gDpi/96.f; x*=k; y*=k; r*=k; int W=S(LARG), H=S(HAUT), cr=c.GetR(), cg=c.GetG(), cb=c.GetB();
+    for (int j=std::max(0,(int)(y-r));j<std::min(H,(int)(y+r)+1);j++) for (int i=std::max(0,(int)(x-r));i<std::min(W,(int)(x+r)+1);i++) {
+        float d=1-((i-x)*(i-x)+(j-y)*(j-y))/(r*r); if (d<=0) continue;
+        int w=(int)(std::min(1.f,a*d*d*d)*256), t=trame(i,j); DWORD& p=gCible[j*W+i]; int A=p>>24, R=p>>16&255, G=p>>8&255, B=p&255;
+        p=(DWORD)((A*256+(255-A)*w+(A==255?0:t))>>8)<<24|((R*256+(cr-R)*w+t)>>8)<<16|((G*256+(cg-G)*w+t)>>8)<<8|((B*256+(cb-B)*w+t)>>8);
+    }
+}
+void ecrire(Graphics& g, const wstring& s, Rf r, float t, Color c, bool gras=false, int h=0, int v=1, bool lignes=false) {
+    static FontFamily fn(L"Segoe UI"), fg(L"Segoe UI Semibold"); static bool on=fn.IsAvailable(), og=fg.IsAvailable();
+    const FontFamily* ff=gras&&og?&fg:on?&fn:FontFamily::GenericSansSerif();
+    Font f(ff,t,gras&&!og?FontStyleBold:FontStyleRegular,UnitPixel); SolidBrush b(c);
+    StringFormat m(StringFormat::GenericTypographic()); m.SetAlignment((StringAlignment)h); m.SetLineAlignment((StringAlignment)v);
+    m.SetTrimming(StringTrimmingEllipsisCharacter); m.SetFormatFlags(lignes?0:StringFormatFlagsNoWrap); g.DrawString(s.c_str(),-1,&f,r,&m,&b);
+}
+void trait(Graphics& g, Color c, float e, std::initializer_list<PointF> p) { Pen n(c,e); n.SetStartCap(LineCapRound); n.SetEndCap(LineCapRound); n.SetLineJoin(LineJoinRound); g.DrawLines(&n,p.begin(),(INT)p.size()); }
+void icone(Graphics& g, int i, float x, float y, Color c) {   // centrée sur x,y
+    SolidBrush b(c); Pen n(c,2); n.SetStartCap(LineCapRound); n.SetEndCap(LineCapRound); n.SetLineJoin(LineJoinRound);
+    if (i<3) {                    // la forme du son : basses, creux, aigus
+        const float h[3][5]={{18,14,4,6,12},{20,18,5,4,8},{12,10,6,7,9}};
+        for (int k=0;k<5;k++) { GraphicsPath p; arrondi(p,Rf(x-13+k*5.5f,y+10-h[i][k],3.6f,h[i][k]),3.6f); g.FillPath(&b,&p); }
+    } else if (i==3) { PointF p[7]={{x-13,y},{x-9,y-13},{x-5,y-13},{x,y},{x+5,y+13},{x+9,y+13},{x+13,y}}; g.DrawBeziers(&n,p,7); }
+    else if (i==4) {
+        PointF a[7]={{x-8,y-3},{x-12,y-5},{x-12,y-9},{x-10,y-12},{x-9,y-8},{x-6,y-7},{x-4,y-7}}, d[7]; for (int k=0;k<7;k++) d[k]=PointF(2*x-a[k].X,a[k].Y);
+        GraphicsPath p; p.AddBeziers(a,7); p.CloseFigure(); g.FillPath(&b,&p); GraphicsPath q; q.AddBeziers(d,7); q.CloseFigure(); g.FillPath(&b,&q);
+        g.DrawEllipse(&n,x-9,y-8,18.f,18.f); g.FillEllipse(&b,x-5.5f,y-2,3.6f,3.6f); g.FillEllipse(&b,x+1.9f,y-2,3.6f,3.6f); g.DrawArc(&n,x-4.5f,y-1,9.f,8.f,25,130);
+    } else if (i==6) { g.DrawEllipse(&n,x-5,y-12,10.f,10.f); g.DrawArc(&n,x-10,y+1,20.f,18.f,180,180); }
+    else {
+        GraphicsPath p; arrondi(p,Rf(x-10,y-6,20,16),7); g.DrawPath(&n,&p); g.FillEllipse(&b,x-6,y-1,4.f,4.f); g.FillEllipse(&b,x+2,y-1,4.f,4.f);
+        g.DrawLine(&n,x-3,y+6,x+3,y+6); g.DrawLine(&n,x,y-6,x,y-10); g.FillEllipse(&b,x-2,y-13,4.f,4.f);
+    }
+}
+void interrupteur(Graphics& g, int id, const wchar_t* t, bool on) {
+    Rf r=id==Z_ECOUTE?Rf(24,578+gBas,412,36):Rf(24,562,412,36); ecrire(g,t,Rf(r.X+2,r.Y,r.Width-60,r.Height),14.5f,T().texte);
+    Rf s(r.GetRight()-46,r.Y+r.Height/2-12,44,24); boite(g,s,24,on?T().accent:mel(T().carte,T().survol,gChaud[id]),on?T().accent:T().doux);
+    SolidBrush b(on?T().surAccent:T().doux); g.FillEllipse(&b,on?s.X+23:s.X+4,s.Y+4,16.f,16.f);
+}
+void champ(Graphics& g, int id, const wchar_t* titre) {
+    Rf r=champListe(id); int k=id-Z_MICRO;
+    ecrire(g,titre,Rf(r.X+2,r.Y-22,300,18),13,T().doux);
+    boite(g,r,16,mel(T().carte,T().survol,gChaud[id]),gListe==id?T().accent:T().bord);
+    wstring n=nomChoix(k); ecrire(g,n.empty()?L"Aucun appareil trouvé":n,Rf(r.X+16+(id==Z_MICRO?54:0),r.Y,r.Width-56-(id==Z_MICRO?54:0),r.Height),14.5f,T().texte);
+    if (id==Z_MICRO) ecrire(g,L"Micro",Rf(r.X+16,r.Y,50,r.Height),14.5f,T().doux);
+    float x=r.GetRight()-22, y=r.Y+21; trait(g,T().doux,2,{{x-5,y-2},{x,y+3},{x+5,y-2}});
+}
+void peindreFond() {
+    int W=S(LARG), H=S(HAUT); gCible=gFondPix; Color h=T().haut, b=T().bas;
+    for (int j=0;j<H;j++) for (int i=0;i<W;i++) { int t=trame(i,j), k=j*256/H; auto f=[&](int x,int y){ return (x*256+(y-x)*k+t)>>8; }; gFondPix[j*W+i]=0xFF000000|f(h.GetR(),b.GetR())<<16|f(h.GetG(),b.GetG())<<8|f(h.GetB(),b.GetB()); }
+    Bitmap bm(W,H,W*4,PixelFormat32bppPARGB,(BYTE*)gFondPix); Graphics g(&bm); g.ScaleTransform(gDpi/96.f,gDpi/96.f); g.SetSmoothingMode(SmoothingModeAntiAlias);
+    halo(g,230,156,300,T().lueur,gTheme==1?.16f:.10f);
+    if (gTheme==2) {              // collines enneigées et sapins, tout en bas
+        auto sapin=[&](float x,float y,float h,Color c){ SolidBrush s(c); for (int k=0;k<3;k++) { float w=h*(.20f+.10f*k), t=y-h+k*h*.24f; PointF p[3]={{x,t},{x-w,t+h*.44f},{x+w,t+h*.44f}}; g.FillPolygon(&s,p,3); } };
+        sapin(18,656+gBas,74,hx(0x0F3A2C)); sapin(52,662+gBas,50,hx(0x0F3A2C)); sapin(408,662+gBas,54,hx(0x0F3A2C)); sapin(440,656+gBas,82,hx(0x0F3A2C));
+        SolidBrush n(hx(0xFFFFFF,20)); PointF p[7]={{-5,672.f+gBas},{90,642.f+gBas},{150,656.f+gBas},{230,668.f+gBas},{310,680.f+gBas},{380,646.f+gBas},{465,662.f+gBas}};
+        GraphicsPath q; q.AddBeziers(p,7); q.AddLine(465,662+gBas,465,695+gBas); q.AddLine(465,695+gBas,-5,695+gBas); q.CloseFigure(); g.FillPath(&n,&q);
+    }
+    gFondTheme=gTheme;
+}
+void guirlande(Graphics& g) {
+    const unsigned C[4]={0xFF4D5E,0xFFC857,0x6FD3FF,0xFFF3D6}; Pen f(hx(0x06170F),1.6f); int n=0;
+    for (int s=0;s<4;s++) {
+        float x0=-10+s*120.f, x1=x0+120; auto yy=[&](float t){ return 50+4*18*t*(1-t); };
+        PointF p[13]; for (int i=0;i<13;i++) p[i]=PointF(x0+(x1-x0)*i/12.f,yy(i/12.f)); g.DrawCurve(&f,p,13);
+        for (int i=0;i<4;i++,n++) {
+            float t=(i+.5f)/4, x=x0+120*t, y=yy(t)+6; Color c=hx(C[n%4]);
+            float a=gAnime?.62f+.38f*std::sin(gT*1.9f+n*2.1f):.9f;
+            halo(g,x,y,19,c,.55f*a); SolidBrush b(mel(hx(0x2B4A3E),c,.35f+.65f*a)), k(hx(0x06170F));
+            g.FillRectangle(&k,x-2,y-7,4.f,4.f); g.FillEllipse(&b,x-4,y-4,8.f,11.f);
+        }
+    }
+}
+void boutonMarche(Graphics& g) {
+    const float x=230,y=156; float h=gChaud[Z_START], on=gLueur, niv=gNiv;
+    halo(g,x,y,112+34*niv,T().lueur,.12f*h+on*(.42f+.4f*niv));
+    for (int i=0;i<60;i++) {      // couronne de lumière, poussée par le niveau réel de la voix
+        float a=i*6*(float)PI/180, o=.5f+.5f*std::sin(i*1.7f+gT*7)*std::cos(i*.63f-gT*4.3f), l=2+on*niv*17*(.25f+.75f*o);
+        Pen p(mel(T().bord,T().lueur,on*(.45f+.55f*std::min(1.f,niv*1.6f))),2.6f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
+        g.DrawLine(&p,x+std::cos(a)*70,y+std::sin(a)*70,x+std::cos(a)*(70+l),y+std::sin(a)*(70+l));
+    }
+    float r=58; Color c1=mel(mel(T().carte,T().survol,h),T().accent,on), c2=mel(T().carte,mel(T().accent,hx(0),.22f),on);
+    LinearGradientBrush b(PointF(0,y-r-1),PointF(0,y+r+1),mel(c1,hx(0xFFFFFF),gTheme==1&&on<.5f?0:.12f),c2); g.FillEllipse(&b,x-r,y-r,2*r,2*r);
+    Pen p(mel(T().accent,T().lueur,on),2); g.DrawEllipse(&p,x-r,y-r,2*r,2*r);
+    Color ic=mel(gTheme==1?T().accent:T().texte,T().surAccent,on); Pen k(ic,5); k.SetStartCap(LineCapRound); k.SetEndCap(LineCapRound);
+    g.DrawArc(&k,x-19,y-17,38.f,38.f,-52,284); g.DrawLine(&k,x,y-24,x,y-3);
+    if (gTheme==2) {              // un peu de neige posée sur le bouton
+        GraphicsPath q; q.AddArc(x-r-1,y-r-2,2*r+2,2*r+2,218,104); float yb=y-35;
+        PointF v[10]={{x+45.7f,yb},{x+40,yb+9},{x+32,yb+4},{x+27,yb-5},{x+18,yb+8},{x+8,yb-1},{x-4,yb-9},{x-20,yb+13},{x-34,yb-2},{x-45.7f,yb}};
+        q.AddBeziers(v,10); q.CloseFigure(); SolidBrush n(hx(0xFFFFFF,242)); g.FillPath(&n,&q);
+    }
+}
+void animer(Graphics& g) {
+    if (gTheme==2) {
+        SolidBrush b(hx(0xFFFFFF,120)); for (auto& f:gNeige) g.FillEllipse(&b,f.x+6*std::sin(f.p+f.y*.02f),f.y,f.r*2,f.r*2);
+        guirlande(g);
+    }
+    if (gPage==0) boutonMarche(g);
+}
+void dessiner(Graphics& g) {
+    auto& t=T(); placer();
+    for (int k=0;k<4;k++) { const float h[4]={8,18,12,5}; GraphicsPath p; arrondi(p,Rf(22+k*6.f,24-h[k]/2,3.8f,h[k]),3.8f); SolidBrush b(gTheme==2?t.lueur:t.accent); g.FillPath(&b,&p); }
+    ecrire(g,L"My Voice",Rf(54,8,145,32),17,t.texte,true);
+    auto rond=[&](int id){ Rf r=zone(id); if (!r.Width) r=Rf(id==Z_FERMER?418:id==Z_REDUIRE?384:340,9,30,30); boite(g,r,16,alpha(id==Z_FERMER?hx(0xD62B3F):t.survol,gChaud[id]),Color(0,0,0,0)); return PointF(r.X+15,r.Y+15); };
+    auto plat=[&](int id,const wchar_t* s,bool vif){ Rf r=zone(id); if (!r.Width) return; boite(g,r,16,vif?mel(t.accent,hx(0xFFFFFF),gChaud[id]*.15f):mel(t.carte,t.survol,gChaud[id]),vif?Color(0,0,0,0):t.bord); ecrire(g,s,r,13,vif?t.surAccent:t.texte,vif,1); };
+    plat(Z_MAJ,L"Mettre à jour",true);
+    PointF c=rond(Z_FERMER); Color cf=mel(t.texte,hx(0xFFFFFF),gChaud[Z_FERMER]); trait(g,cf,1.7f,{{c.X-5,c.Y-5},{c.X+5,c.Y+5}}); trait(g,cf,1.7f,{{c.X+5,c.Y-5},{c.X-5,c.Y+5}});
+    c=rond(Z_REDUIRE); trait(g,t.texte,1.7f,{{c.X-5,c.Y+1},{c.X+5,c.Y+1}});
+    c=rond(Z_REGLAGES);
+    if (gPage) trait(g,t.texte,1.9f,{{c.X+2,c.Y-6},{c.X-4,c.Y},{c.X+2,c.Y+6}});
+    else for (int i=0;i<3;i++) { float y=c.Y-6+i*6, k=c.X+(i==1?-3:3); trait(g,t.texte,1.7f,{{c.X-8,y},{c.X+8,y}}); SolidBrush b(t.texte); g.FillEllipse(&b,k-2.8f,y-2.8f,5.6f,5.6f); }
+    if (gPage==0) {
+        ecrire(g,!gMarche?L"Prêt à parler":gReglages.actif?L"Ta voix est transformée":L"Ta vraie voix, sans effet",Rf(24,243,412,26),18,t.texte,true,1);
+        ecrire(g,gEtat,Rf(40,270,380,38),13,t.doux,false,1,0,true);
+        champ(g,Z_MICRO,L"");
+        for (int i=0;i<(int)gVoix.size();i++) {
+            Rf r=zone(Z_VOIX+i); if (!r.Width) r=Rf(24+(i%3)*140,380+(i/3)*72,132,64);
+            bool a=voixActive(i); float h=gChaud[Z_VOIX+i];
+            if (a) for (int k=4;k>0;k--) { Rf o=r; o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,alpha(gTheme==2?t.accent:t.lueur,.07f),Color(0,0,0,0)); }
+            boite(g,r,20,a?t.accent:mel(t.carte,t.survol,h),a?mel(t.accent,hx(0xFFFFFF),.25f):mel(t.bord,t.accent,h*.8f));
+            Color k=a?t.surAccent:t.texte; icone(g,gVoix[i].icone,r.X+r.Width/2,r.Y+23,k); ecrire(g,gVoix[i].nom,Rf(r.X+4,r.Y+38,r.Width-8,20),13,k,a,1);
+        }
+        {   // voix brute, sans aucun effet
+            Rf r(24,524+gBas,412,42); bool a=!gReglages.actif; float h=gChaud[Z_NORMAL];
+            if (a) for (int k=4;k>0;k--) { Rf o=r; o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,alpha(gTheme==2?t.accent:t.lueur,.07f),Color(0,0,0,0)); }
+            boite(g,r,20,a?t.accent:mel(t.carte,t.survol,h),a?mel(t.accent,hx(0xFFFFFF),.25f):mel(t.bord,t.accent,h*.8f));
+            ecrire(g,L"Sans config (ma vraie voix)",r,14,a?t.surAccent:t.texte,a,1);
+        }
+        interrupteur(g,Z_ECOUTE,L"M'entendre dans mon casque",gEcoutes);
+        boite(g,Rf(24,628+gBas,412,42),20,t.carte,t.bord);
+        for (int i=0;i<3;i++) { Rf r=zone(Z_THEME+i); if (!r.Width) r=Rf(28+i*136,632+gBas,132,34); bool a=i==gTheme;
+            boite(g,r,16,a?t.accent:alpha(t.survol,gChaud[Z_THEME+i]),Color(0,0,0,0)); ecrire(g,THEMES[i].nom,r,13.5f,a?t.surAccent:t.texte,a,1); }
+    } else {
+        champ(g,Z_SORTIE,L"Envoyer la voix vers"); champ(g,Z_CASQUE,L"Mon casque");
+        for (int i=0;i<5;i++) {
+            auto& u=CUR[i]; Rf r(24,244+i*61,412,50); double v=gReglages.*u.val; wchar_t s[64];
+            bool signe=u.val==&Reglages::hauteur||u.val==&Reglages::volume;
+            if (u.val==&Reglages::bruit&&v<=-60) wcscpy(s,L"désactivé"); else swprintf(s,64,signe&&v>0?L"+%g %ls":L"%g %ls",v,u.unite);
+            ecrire(g,u.nom,Rf(r.X+2,r.Y,250,22),14.5f,t.texte); ecrire(g,s,Rf(r.X+210,r.Y,200,22),14.5f,t.doux,false,2);
+            float x0=r.X+10, l=r.Width-20, y=r.Y+36, x=x0+l*(float)((v-u.mini)/(u.maxi-u.mini)), z=u.mini<0&&u.maxi>0?x0+l/2:x0;
+            Pen f(t.bord,6), a(t.accent,6); for (Pen* p:{&f,&a}) { p->SetStartCap(LineCapRound); p->SetEndCap(LineCapRound); }
+            g.DrawLine(&f,x0,y,x0+l,y); if (std::fabs(x-z)>1) g.DrawLine(&a,z,y,x,y);
+            float h=gTire==i?1:gChaud[Z_CUR+i]; halo(g,x,y,22,t.lueur,.5f*h); SolidBrush b(gTheme==1?t.accent:hx(0xFFFFFF)); g.FillEllipse(&b,x-8,y-8,16.f,16.f);
+        }
+        interrupteur(g,Z_ACTIF,L"Effet activé (coupe pour ta vraie voix)",gReglages.actif);
+        plat(Z_GARDER,L"Enregistrer cette voix",false); plat(Z_EFFACER,L"Supprimer cette voix",false);
+    }
+    if (gListe) {
+        Rf c=champListe(gListe); int k=gListe-Z_MICRO, n=(int)table(k).size(), v=std::min(n,VUS); Rf r(c.X,c.Y+c.Height+6,c.Width,v*38+10.f);
+        for (int i=5;i>0;i--) { Rf o=r; o.Offset(0,3); o.Inflate(i*2.f,i*2.f); boite(g,o,16+i*4.f,hx(0,14),Color(0,0,0,0)); }
+        boite(g,r,18,mel(t.carte,gTheme==1?hx(0xFFFFFF):t.bas,.15f),t.accent);
+        for (int i=gDefile;i<gDefile+v;i++) { Rf q=zone(Z_ITEM+i); bool a=i==gChoix[k]; boite(g,q,12,alpha(t.survol,gSurvol==Z_ITEM+i?1.f:0.f),Color(0,0,0,0)); ecrire(g,table(k)[i].nom,Rf(q.X+12,q.Y,q.Width-44,q.Height),14,t.texte,a); if (a) { float x=q.GetRight()-20,y=q.Y+19; trait(g,gTheme==2?t.lueur:t.accent,2.2f,{{x-5,y},{x-1,y+4},{x+6,y-4}}); } }
+        if (n>v) { SolidBrush b(alpha(t.doux,.6f)); float H=v*38.f; g.FillRectangle(&b,r.GetRight()-5,r.Y+5+H*gDefile/n,2.f,H*v/n); }
+    }
+    if (gClavier&&gFocus) { Rf r=zone(gFocus); if (r.Width) { r.Inflate(3,3); GraphicsPath p; arrondi(p,r,gFocus==Z_START?122:22); Pen n(t.texte,2); g.DrawPath(&n,&p); } }
+}
+void rendre() {
+    if (gFondTheme!=gTheme) peindreFond();
+    const int W=S(LARG), H=S(HAUT); GdiFlush();
+    auto sur=[&](DWORD* pix, void (*f)(Graphics&)) {
+        gCible=pix; Bitmap bm(W,H,W*4,PixelFormat32bppPARGB,(BYTE*)pix); Graphics g(&bm); g.ScaleTransform(gDpi/96.f,gDpi/96.f);
+        g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetPixelOffsetMode(PixelOffsetModeHalf); g.SetTextRenderingHint(TextRenderingHintAntiAlias); f(g);
+    };
+    if (gFigeSale) { memset(gCouche,0,W*H*4); sur(gCouche,dessiner); gFigeSale=false; }
+    memcpy(gPix,gFondPix,W*H*4); sur(gPix,animer);
+    for (int i=0;i<W*H;i++) {
+        DWORD c=gCouche[i], a=c>>24; if (!a) continue; if (a==255) { gPix[i]=c; continue; }
+        DWORD p=gPix[i], n=256-a, rb=((p&0xFF00FF)*n>>8)&0xFF00FF, v=((p&0xFF00)*n>>8)&0xFF00; gPix[i]=0xFF000000|((c&0xFFFFFF)+(rb|v));
+    }
+    InvalidateRect(gWnd,0,0);
+}
+
+void dimensionner() {      // la fenêtre grandit avec le nombre de voix
+    int rang=std::max(2,((int)gVoix.size()+2)/3); gBas=(rang-2)*72; HAUT=690+gBas; gSale=true;
+    HDC dc=GetDC(0); int ecran=GetDeviceCaps(dc,LOGPIXELSX); RECT z; SystemParametersInfoW(SPI_GETWORKAREA,0,&z,0);
+    gDpi=std::min<int>(ecran,std::max<int>(72,(z.bottom-z.top)*96/HAUT));    // tient toujours à l'écran
+    int W=S(LARG), H=S(HAUT); static HBITMAP bm=0; static int w0=0,h0=0;
+    if (W!=w0||H!=h0) {
+        BITMAPINFO bi={}; bi.bmiHeader={sizeof(BITMAPINFOHEADER),W,-H,1,32,BI_RGB}; if (!gMem) gMem=CreateCompatibleDC(dc);
+        HBITMAP n=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,(void**)&gPix,0,0); SelectObject(gMem,n); if (bm) DeleteObject(bm); bm=n; w0=W; h0=H;
+        delete[] gFondPix; delete[] gCouche; gFondPix=new DWORD[W*H]; gCouche=new DWORD[W*H]; gFondTheme=-1; gFigeSale=true;
+        if (gWnd) { RECT p; GetWindowRect(gWnd,&p); int y=std::max<int>(z.top,std::min<int>(p.top,z.bottom-H)); SetWindowPos(gWnd,0,p.left,y,W,H,SWP_NOZORDER|SWP_NOACTIVATE); rendre(); }
+    }
+    ReleaseDC(0,dc);
+}
+
+// ---- gestes
+void fermerListe() { gListe=0; gSurvol=0; }
+void ouvrirListe(int id) {
+    if (!gMarche) appareils(nomChoix(0),nomChoix(1),nomChoix(2));     // voit ce qui vient d'être branché
+    if (table(id-Z_MICRO).empty()) return;
+    gListe=id; gDefile=0; int i=gChoix[id-Z_MICRO]; if (i>=VUS) gDefile=i-VUS+1; gSurvol=Z_ITEM+std::max(0,i);
+}
+void prendre(int id) {
+    if (id>=Z_ITEM) { int k=gListe-Z_MICRO; bool autre=gChoix[k]!=id-Z_ITEM; gChoix[k]=id-Z_ITEM; fermerListe(); majEtat(); if (autre&&gMarche) demarrer(); return; }
+    if (id>=Z_VOIX&&id<Z_VOIX+(int)gVoix.size()) { mettreVoix(id-Z_VOIX); return; }
+    if (id>=Z_THEME&&id<Z_THEME+3) { gTheme=id-Z_THEME; ecrireIni(L"theme",std::to_wstring(gTheme)); return; }
+    switch (id) {
+    case Z_FERMER: PostMessageW(gWnd,WM_CLOSE,0,0); break;
+    case Z_REDUIRE: ShowWindow(gWnd,SW_MINIMIZE); break;
+    case Z_REGLAGES: gPage=!gPage; break;
+    case Z_START: if (gMarche) arreter(); else demarrer(); break;
+    case Z_MICRO: case Z_SORTIE: case Z_CASQUE: ouvrirListe(id); break;
+    case Z_ECOUTE: gEcoutes=!gEcoutes; if (gMarche) demarrer(); break;
+    case Z_MAJ: appliquerMaj(); break;
+    case Z_GARDER: garderVoix(); break;
+    case Z_EFFACER: { int i=persoActive(); if (i>=0) { gVoix.erase(gVoix.begin()+i); garderPersos(); mettreVoix(0); dimensionner(); } break; }
+    case Z_NORMAL: gVerrou.prendre(); gReglages.actif=false; gVerrou.rendre(); break;
+    case Z_ACTIF: gVerrou.prendre(); gReglages.actif=!gReglages.actif; gVerrou.rendre(); break;
+    }
+}
+void tirer(float x) { auto& c=CUR[gTire]; regler(gTire,c.mini+(c.maxi-c.mini)*(x-34)/392); }
+bool touche(WPARAM k) {
+    gClavier=true;
+    if (gListe) {
+        int n=(int)table(gListe-Z_MICRO).size(), i=gSurvol>=Z_ITEM?gSurvol-Z_ITEM:0;
+        if (k==VK_ESCAPE||k==VK_TAB) fermerListe(); else if (k==VK_RETURN||k==VK_SPACE) prendre(Z_ITEM+i);
+        else if (k==VK_DOWN||k==VK_UP) { i=std::min(n-1,std::max(0,i+(k==VK_DOWN?1:-1))); gSurvol=Z_ITEM+i; gDefile=std::min(std::max(gDefile,i-VUS+1),i); }
+        return true;
+    }
+    if (k==VK_ESCAPE&&gPage) { gPage=0; return true; }
+    if (k==VK_TAB) {
+        placer(); int n=(int)gZones.size(), i=-1; for (int j=0;j<n;j++) if (gZones[j].id==gFocus) i=j;
+        bool av=GetKeyState(VK_SHIFT)>=0; if (i<0) i=av?2:0; i=(i+(av?1:n-1))%n; gFocus=gZones[i].id; return true;
+    }
+    if (k==VK_RETURN||k==VK_SPACE) { if (gFocus&&(gFocus<Z_CUR)) prendre(gFocus); return true; }
+    if ((k==VK_LEFT||k==VK_RIGHT)&&gFocus>=Z_CUR&&gFocus<Z_CUR+5) { int i=gFocus-Z_CUR; regler(i,gReglages.*CUR[i].val+(k==VK_RIGHT?1:-1)*CUR[i].pas); return true; }
+    return false;
+}
+bool avancer() {
+    static int repos=0; bool bouge=gMarche||(gTheme==2&&gAnime)||gLueur>.005f||gNiv>.005f;
+    DWORD m=GetTickCount(); float d=std::min(.1f,(m-gAvant)/1000.f); gAvant=m; if (gAnime) gT+=d;
+    for (int i=1;i<Z_MAX;i++) { float c=i==gSurvol?1:0; if (std::fabs(c-gChaud[i])>.01f) bouge=gFigeSale=true; else if (gChaud[i]!=c) { gChaud[i]=c; bouge=gFigeSale=true; } gChaud[i]+=(c-gChaud[i])*std::min(1.f,d*14); }
+    gLueur+=((gMarche?1:0)-gLueur)*std::min(1.f,d*8);
+    float n=gMoteur?std::min(1.f,gMoteur->niveau*2.6f):0; gNiv+=(n-gNiv)*std::min(1.f,d*(n>gNiv?24:9));
+    if (gTheme==2&&gAnime) for (auto& f:gNeige) { f.y+=f.v*d; if (f.y>HAUT) { f.y=-6; f.x=(float)(rand()%LARG); } }
+    if (gSale) gFigeSale=true; repos=bouge||gSale?0:repos+1; gSale=false; return repos<3;
+}
+LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
+    float x=GET_X_LPARAM(b)*96.f/gDpi, y=GET_Y_LPARAM(b)*96.f/gDpi;
+    if (m==WM_LBUTTONDOWN||m==WM_LBUTTONUP||m==WM_KEYDOWN||m==WM_MOUSEWHEEL||m==WM_MOUSEMOVE||m==WM_SIZE) gSale=true;
+    switch (m) {
+    case WM_NCHITTEST: { POINT p={GET_X_LPARAM(b),GET_Y_LPARAM(b)}; ScreenToClient(w,&p); if (!gListe&&p.y<S(48)&&!sous(p.x*96.f/gDpi,p.y*96.f/gDpi)) return HTCAPTION; return HTCLIENT; }
+    case WM_MOUSEMOVE:
+        if (!gSuivi) { TRACKMOUSEEVENT t={sizeof t,TME_LEAVE,w,0}; TrackMouseEvent(&t); gSuivi=true; }
+        if (gTire>=0) tirer(x); else { int s=sous(x,y); if (s||!gListe) gSurvol=s; }
+        return 0;
+    case WM_MOUSELEAVE: gSuivi=false; if (!gListe) gSurvol=0; return 0;
+    case WM_SETCURSOR: if (LOWORD(b)==HTCLIENT) { POINT p; GetCursorPos(&p); ScreenToClient(w,&p); SetCursor(LoadCursor(0,sous(p.x*96.f/gDpi,p.y*96.f/gDpi)?IDC_HAND:IDC_ARROW)); return 1; } break;
+    case WM_LBUTTONDOWN: {
+        gClavier=false; int s=sous(x,y);
+        if (gListe&&!s) { fermerListe(); return 0; }
+        gFocus=s<Z_ITEM?s:gFocus;
+        if (s>=Z_CUR&&s<Z_CUR+5) { gTire=s-Z_CUR; SetCapture(w); tirer(x); } else if (s) { prendre(s); placer(); }
+        return 0; }
+    case WM_LBUTTONUP: case WM_CAPTURECHANGED: if (gTire>=0) { gTire=-1; if (m==WM_LBUTTONUP) ReleaseCapture(); } return 0;
+    case WM_MOUSEWHEEL: if (gListe) { int n=(int)table(gListe-Z_MICRO).size(); gDefile=std::max(0,std::min(std::max(0,n-VUS),gDefile-GET_WHEEL_DELTA_WPARAM(a)/120)); placer(); } return 0;
+    case WM_KEYDOWN: if (touche(a)) return 0; break;
+    case WM_TIMER: {
+        if (gMarche) for (int k=0;k<gNbDev;k++) if (ma_device_get_state(&gDev[k])==ma_device_state_stopped) { arreter(); gSale=true; gEtat=L"Un appareil a été débranché. Rebranche-le, puis relance."; break; }
+        static int n=0; n++;
+        if (IsIconic(w)||(GetForegroundWindow()!=w&&n%8)) return 0;      // au repos derrière un jeu
+        static int pause=0; if (pause>0) { pause--; return 0; }
+        if (avancer()) {       // sur un PC lent, moins d'images plutôt que plus de charge
+            LARGE_INTEGER t0,t1,f; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0); rendre(); QueryPerformanceCounter(&t1);
+            pause=std::min(3,(int)((t1.QuadPart-t0.QuadPart)*1000/f.QuadPart/8));
+        }
+        return 0; }
+    case WM_VOIX: { auto* l=(std::vector<Voix>*)b; poserVoix(*l); delete l; return 0; }
+    case WM_MAJ: {     // tout de suite si on vient d'ouvrir, sinon un bouton, et jamais deux fois la même toute seule
+        gMajPrete=gSale=true; if (!gMarche&&GetTickCount64()-gDebut<20000&&_wtoi(lireIni(L"essai").c_str())!=(int)a) { ecrireIni(L"essai",std::to_wstring((int)a)); appliquerMaj(); }
+        return 0; }
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: { PAINTSTRUCT p; HDC h=BeginPaint(w,&p); BitBlt(h,0,0,S(LARG),S(HAUT),gMem,0,0,SRCCOPY); EndPaint(w,&p); return 0; }
+    case WM_DESTROY: sauver(); arreterAudio(); if (gCtxOk) ma_context_uninit(&gCtx); PostQuitMessage(0); return 0;
+    }
+    return DefWindowProcW(w,m,a,b);
+}
+int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int montrer) {
+    if (wcsstr(GetCommandLineW(),L"/desinstaller")) { desinstaller(); return 0; }
+    gMutex=CreateMutexW(0,0,L"MyVoice_unique");
+    if (GetLastError()==ERROR_ALREADY_EXISTS) { HWND w=FindWindowW(L"MyVoice",0); if (w) { ShowWindow(w,SW_RESTORE); SetForegroundWindow(w); } return 0; }
+    wstring moi=monChemin(), la=cheminInstalle(); DeleteFileW((moi+L".old").c_str()); DeleteFileW((moi+L".new").c_str());
+    if (lstrcmpiW(moi.c_str(),la.c_str())) {
+        int q=MessageBoxW(0,L"Installer My Voice sur ce PC ?\n\nTu auras une icône sur le bureau, et les mises à jour se feront toutes seules.",L"My Voice",MB_YESNOCANCEL|MB_ICONQUESTION);
+        if (q==IDCANCEL) return 0;
+        if (q==IDYES) { if (installer()) { CloseHandle(gMutex); lancer(la,L""); return 0; } MessageBoxW(0,L"L'installation n'a pas marché. My Voice s'ouvre sans être installé.",L"My Voice",MB_ICONWARNING); }
+    }
+    GdiplusStartupInput gi; ULONG_PTR gt; GdiplusStartup(&gt,&gi,0);
+    BOOL an=1; SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&an,0); gAnime=an; srand(7);
+    for (auto& f:gNeige) f={(float)(rand()%LARG),(float)(rand()%690),.8f+(rand()%10)*.13f,14.f+rand()%22,(float)(rand()%7)};
+    wchar_t p[MAX_PATH]; if (SUCCEEDED(SHGetFolderPathW(0,CSIDL_APPDATA,0,0,p))) { gIni=wstring(p)+L"\\MyVoice"; CreateDirectoryW(gIni.c_str(),0); gIni+=L"\\reglages.ini"; CopyFileW((wstring(p)+L"\\MaVoix\\reglages.ini").c_str(),gIni.c_str(),1); }
+    WNDCLASSW c={}; c.style=CS_DROPSHADOW; c.lpfnWndProc=proc; c.hInstance=hi; c.lpszClassName=L"MyVoice"; c.hIcon=LoadIconW(hi,MAKEINTRESOURCEW(1)); RegisterClassW(&c);
+    chargerVoix(); dimensionner(); RECT z; SystemParametersInfoW(SPI_GETWORKAREA,0,&z,0); int l=S(LARG), h=S(HAUT);
+    gWnd=CreateWindowExW(WS_EX_APPWINDOW,L"MyVoice",L"My Voice",WS_POPUP|WS_SYSMENU|WS_MINIMIZEBOX,(z.left+z.right-l)/2,(z.top+z.bottom-h)/2,l,h,0,0,hi,0);
+    DWORD coins=2; DwmSetWindowAttribute(gWnd,33,&coins,sizeof coins);      // coins arrondis (Windows 11)
+    ma_backend b=ma_backend_wasapi; gCtxOk=ma_context_init(&b,1,nullptr,&gCtx)==MA_SUCCESS;
+    charger(); gAvant=GetTickCount(); rendre(); ShowWindow(gWnd,montrer); SetTimer(gWnd,1,33,0);
+    gDebut=GetTickCount64(); if (wcsstr(GetCommandLineW(),L"/marche")) demarrer(); CloseHandle(CreateThread(0,0,filMaj,0,0,0));
+    MSG m; while (GetMessageW(&m,0,0,0)>0) { TranslateMessage(&m); DispatchMessageW(&m); }
+    GdiplusShutdown(gt); return 0;
+}
