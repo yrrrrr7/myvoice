@@ -242,9 +242,37 @@ void garderPersos() {
     auto l=persos(); for (int i=0;i<3;i++) { wchar_t k[16], t[128]=L""; swprintf(k,16,L"perso%d",i+1);
         if (i<(int)l.size()) swprintf(t,128,L"%ls|%g|%g|%g|%g|%d|%g|%ls",l[i].nom.c_str(),l[i].hauteur,l[i].config,l[i].basses,l[i].volume,(int)l[i].robot,l[i].bruit,l[i].id.c_str()); ecrireIni(k,t); }
 }
+// Ordre choisi en glissant les cartes ; une voix nouvelle arrive à la fin.
+void ranger() {
+    wstring o=L","+lireIni(L"ordre")+L","; if (o.size()<3) return;
+    auto rang=[&](const Voix& v){ size_t p=o.find(L","+v.id+L","); return p==wstring::npos?(size_t)1<<30:p; };
+    std::stable_sort(gVoix.begin(),gVoix.end(),[&](const Voix& a,const Voix& b){ return rang(a)<rang(b); });
+}
+void garderOrdre() { wstring o; for (auto& v:gVoix) o+=(o.empty()?L"":L",")+v.id; ecrireIni(L"ordre",o); }
+int gPris=-1; bool gGlisse=false; float gPx=0,gPy=0,gSx=0,gSy=0,gLeve=0; std::vector<Voix> gAvantGlisse; std::map<wstring,PointF> gPlace;
+Rf fente(int i) { return Rf(24+(i%3)*140,380+(i/3)*72,132,64); }
+void lacher(bool annuler) {
+    if (gPris<0) return; gPris=-1; if (gGlisse) { if (annuler) gVoix=gAvantGlisse; else garderOrdre(); } gGlisse=false; gSale=true; SetTimer(gWnd,1,33,0); if (GetCapture()==gWnd) ReleaseCapture();
+}
+void glisser(float x, float y) {
+    gSx=x; gSy=y; if (!gGlisse) { if (std::hypot(x-gPx,y-gPy)<6) return; gGlisse=true; gAvantGlisse=gVoix; SetTimer(gWnd,1,16,0); }
+    int n=(int)gVoix.size(), best=gPris; float d=1e9f;
+    for (int i=0;i<n;i++) { Rf f=fente(i); float e=std::hypot(x-(f.X+66),y-(f.Y+32)); if (e<d) { d=e; best=i; } }
+    if (best!=gPris&&d<70) { Voix v=gVoix[gPris]; gVoix.erase(gVoix.begin()+gPris); gVoix.insert(gVoix.begin()+best,v); gPris=best; }
+}
+bool animerCartes(float d) {      // les cartes glissent vers leur case au lieu de sauter
+    bool b=false; float k=gAnime?std::min(1.f,d*16):1;
+    for (int i=0;i<(int)gVoix.size();i++) {
+        Rf f=fente(i); PointF t(f.X,f.Y); auto p=gPlace.find(gVoix[i].id); if (p==gPlace.end()) { gPlace[gVoix[i].id]=t; continue; }
+        float q=k; if (gGlisse&&i==gPris) { t=PointF(gSx-66,gSy-32); q=gAnime?std::min(1.f,d*30):1; }
+        float dx=t.X-p->second.X, dy=t.Y-p->second.Y; if (std::fabs(dx)+std::fabs(dy)>.3f) { p->second.X+=dx*q; p->second.Y+=dy*q; b=true; } else p->second=t;
+    }
+    float l=gGlisse?1:0; if (std::fabs(l-gLeve)>.01f) { gLeve+=(l-gLeve)*k; b=true; } else gLeve=l;
+    return b||gGlisse;
+}
 void poserVoix(std::vector<Voix> l) {          // nouvelle liste reçue : ce que tu as enregistré ou es en train de régler ne bouge pas
-    bool essai=modifiee(); auto p=persos(); gVoix=l; for (auto& v:p) gVoix.push_back(v);
-    lireMods(); int i=choisie(); if (i<0) mettreVoix(0,false); else if (!essai) mettreVoix(i,false);
+    lacher(true); bool essai=modifiee(); auto p=persos(); gVoix=l; for (auto& v:p) gVoix.push_back(v);
+    ranger(); lireMods(); int i=choisie(); if (i<0) mettreVoix(0,false); else if (!essai) mettreVoix(i,false);
     dimensionner();
 }
 void chargerVoix() {
@@ -252,7 +280,7 @@ void chargerVoix() {
     for (int i=1;i<=3;i++) { wchar_t k[16]; swprintf(k,16,L"perso%d",i); wstring t=lireIni(k); size_t b=t.find(L'|'); if (b==wstring::npos) continue;
         Voix v; int rob=0; wchar_t id[16]=L""; v.nom=t.substr(0,b); if (swscanf(t.c_str()+b+1,L"%lf|%lf|%lf|%lf|%d|%lf|%15ls",&v.hauteur,&v.config,&v.basses,&v.volume,&rob,&v.bruit,id)<5) continue;
         v.robot=rob; v.perso=true; v.icone=6; v.id=*id?id:k; gVoix.push_back(v); }
-    lireMods(); mettreVoix(std::max(0,choisie()),false);
+    ranger(); lireMods(); mettreVoix(std::max(0,choisie()),false);
 }
 void garderVoix() {
     auto l=persos(); if (l.size()>=3) { MessageBoxW(gWnd,L"Tu as déjà 3 voix perso. Choisis-en une et supprime-la pour faire de la place.",L"My Voice",MB_ICONINFORMATION); return; }
@@ -471,13 +499,19 @@ void dessiner(Graphics& g) {
         ecrire(g,!gMarche?L"Prêt à parler":gSilence?L"Je n'entends pas ton micro":gReglages.actif?L"Ta voix est transformée":L"Ta vraie voix, sans effet",Rf(24,243,412,26),18,t.texte,true,1);
         ecrire(g,gMarche&&gSilence?L"Il est coupé ou débranché : regarde le bouton du casque et NGENUITY.":gEtat,Rf(40,270,380,38),13,t.doux,false,1,0,true);
         champ(g,Z_MICRO,L"");
-        for (int i=0;i<(int)gVoix.size();i++) {
-            Rf r=zone(Z_VOIX+i); if (!r.Width) r=Rf(24+(i%3)*140,380+(i/3)*72,132,64);
-            bool a=voixActive(i); float h=gChaud[Z_VOIX+i];
+        auto carte=[&](int i, bool tenue) {
+            auto p=gPlace.find(gVoix[i].id); Rf r=fente(i); if (p!=gPlace.end()) { r.X=p->second.X; r.Y=p->second.Y; }
+            bool a=voixActive(i); float h=gGlisse?0:gChaud[Z_VOIX+i];
+            if (tenue) {      // soulevée : un peu plus grande, avec son ombre
+                r.Inflate(3*gLeve,2*gLeve); for (int k=6;k>0;k--) { Rf o=r; o.Offset(0,7*gLeve); o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,hx(0,(int)(15*gLeve)),Color(0,0,0,0)); }
+            }
             if (a) for (int k=4;k>0;k--) { Rf o=r; o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,alpha(gTheme==2?t.accent:t.lueur,.07f),Color(0,0,0,0)); }
-            boite(g,r,20,a?t.accent:mel(t.carte,t.survol,h),a?mel(t.accent,hx(0xFFFFFF),.25f):mel(t.bord,t.accent,h*.8f));
+            boite(g,r,20,a?t.accent:mel(t.carte,t.survol,tenue?1:h),tenue?t.lueur:a?mel(t.accent,hx(0xFFFFFF),.25f):mel(t.bord,t.accent,h*.8f));
             Color k=a?t.surAccent:t.texte; icone(g,gVoix[i].icone,r.X+r.Width/2,r.Y+23,k); ecrire(g,gVoix[i].nom,Rf(r.X+4,r.Y+38,r.Width-8,20),13,k,a,1);
-        }
+            float v=tenue?1:h; if (v>.05f) { SolidBrush b(alpha(a?t.surAccent:t.doux,v*.8f)); for (int n=0;n<6;n++) g.FillEllipse(&b,r.GetRight()-16+(n%2)*5,r.Y+9+(n/2)*5,2.6f,2.6f); }     // poignée
+        };
+        if (gGlisse) { Rf f=fente(gPris); GraphicsPath p; arrondi(p,f,20); Pen n(alpha(t.lueur,.55f),1.5f); REAL dash[2]={3,3}; n.SetDashPattern(dash,2); g.DrawPath(&n,&p); }
+        for (int i=0;i<(int)gVoix.size();i++) if (!(gGlisse&&i==gPris)) carte(i,false);
         {   // voix brute, sans aucun effet
             Rf r(24,524+gBas,412,42); bool a=!gReglages.actif; float h=gChaud[Z_NORMAL];
             if (a) for (int k=4;k>0;k--) { Rf o=r; o.Inflate(k*2.f,k*2.f); boite(g,o,20+k*4.f,alpha(gTheme==2?t.accent:t.lueur,.07f),Color(0,0,0,0)); }
@@ -489,6 +523,7 @@ void dessiner(Graphics& g) {
         boite(g,Rf(24,676+gBas,412,42),20,t.carte,t.bord);
         for (int i=0;i<3;i++) { Rf r=zone(Z_THEME+i); if (!r.Width) r=Rf(28+i*136,680+gBas,132,34); bool a=i==gTheme;
             boite(g,r,16,a?t.accent:alpha(t.survol,gChaud[Z_THEME+i]),Color(0,0,0,0)); ecrire(g,THEMES[i].nom,r,13.5f,a?t.surAccent:t.texte,a,1); }
+        if (gGlisse) carte(gPris,true);
     } else if (gPage==2) {
         int v=choisie(); wstring nom=gReglages.actif&&v>=0?L"« "+gVoix[v].nom+L" »":L"ta vraie voix"; float y=112;
         auto section=[&](const wchar_t* s){ ecrire(g,s,Rf(26,y,408,24),15.5f,t.texte,true); y+=32; };
@@ -593,7 +628,12 @@ void prendre(int id) {
 }
 void tirer(float x) { auto& c=CUR[gTire]; regler(gTire,c.mini+(c.maxi-c.mini)*(x-34)/392); }
 bool touche(WPARAM k) {
+    if (gPris>=0) { if (k==VK_ESCAPE) lacher(true); return true; }
     gClavier=true;
+    if (GetKeyState(VK_CONTROL)<0&&gPage==0&&!gListe&&gFocus>=Z_VOIX&&gFocus<Z_VOIX+(int)gVoix.size()) {      // Ctrl + flèches : déplacer au clavier
+        int i=gFocus-Z_VOIX, j=i+(k==VK_LEFT?-1:k==VK_RIGHT?1:k==VK_UP?-3:k==VK_DOWN?3:0);
+        if (j!=i&&j>=0&&j<(int)gVoix.size()) { Voix v=gVoix[i]; gVoix.erase(gVoix.begin()+i); gVoix.insert(gVoix.begin()+j,v); gFocus=Z_VOIX+j; garderOrdre(); return true; }
+    }
     if (gListe) {
         int n=(int)table(gListe-Z_MICRO).size(), i=gSurvol>=Z_ITEM?gSurvol-Z_ITEM:0;
         if (k==VK_ESCAPE||k==VK_TAB) fermerListe(); else if (k==VK_RETURN||k==VK_SPACE) prendre(Z_ITEM+i);
@@ -615,6 +655,7 @@ bool avancer() {
     for (int i=1;i<Z_MAX;i++) { float c=i==gSurvol?1:0; if (std::fabs(c-gChaud[i])>.01f) bouge=gFigeSale=true; else if (gChaud[i]!=c) { gChaud[i]=c; bouge=gFigeSale=true; } gChaud[i]+=(c-gChaud[i])*std::min(1.f,d*14); }
     gLueur+=((gMarche?1:0)-gLueur)*std::min(1.f,d*8);
     float n=gMoteur?std::min(1.f,gMoteur->niveau*2.6f):0; gNiv+=(n-gNiv)*std::min(1.f,d*(n>gNiv?24:9));
+    if (animerCartes(d)) bouge=gFigeSale=true;
     if (gTheme==2&&gAnime) for (auto& f:gNeige) { f.y+=f.v*d; if (f.y>HAUT) { f.y=-6; f.x=(float)(rand()%LARG); } }
     if (gSale) gFigeSale=true; repos=bouge||gSale?0:repos+1; gSale=false; return repos<3;
 }
@@ -625,17 +666,19 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_NCHITTEST: { POINT p={GET_X_LPARAM(b),GET_Y_LPARAM(b)}; ScreenToClient(w,&p); if (!gListe&&p.y<S(48)&&!sous(p.x*96.f/gDpi,p.y*96.f/gDpi)) return HTCAPTION; return HTCLIENT; }
     case WM_MOUSEMOVE:
         if (!gSuivi) { TRACKMOUSEEVENT t={sizeof t,TME_LEAVE,w,0}; TrackMouseEvent(&t); gSuivi=true; }
-        if (gTire>=0) tirer(x); else { int s=sous(x,y); if (s||!gListe) gSurvol=s; }
+        if (gPris>=0) glisser(x,y); else if (gTire>=0) tirer(x); else { int s=sous(x,y); if (s||!gListe) gSurvol=s; }
         return 0;
     case WM_MOUSELEAVE: gSuivi=false; if (!gListe) gSurvol=0; return 0;
-    case WM_SETCURSOR: if (LOWORD(b)==HTCLIENT) { POINT p; GetCursorPos(&p); ScreenToClient(w,&p); SetCursor(LoadCursor(0,sous(p.x*96.f/gDpi,p.y*96.f/gDpi)?IDC_HAND:IDC_ARROW)); return 1; } break;
+    case WM_SETCURSOR: if (LOWORD(b)==HTCLIENT) { POINT p; GetCursorPos(&p); ScreenToClient(w,&p); SetCursor(LoadCursor(0,gGlisse?IDC_SIZEALL:sous(p.x*96.f/gDpi,p.y*96.f/gDpi)?IDC_HAND:IDC_ARROW)); return 1; } break;
     case WM_LBUTTONDOWN: {
         gClavier=false; int s=sous(x,y);
         if (gListe&&!s) { fermerListe(); return 0; }
         gFocus=s<Z_ITEM?s:gFocus;
-        if (s>=Z_CUR&&s<Z_CUR+5) { gTire=s-Z_CUR; SetCapture(w); tirer(x); } else if (s) { prendre(s); placer(); }
+        if (s>=Z_CUR&&s<Z_CUR+5) { gTire=s-Z_CUR; SetCapture(w); tirer(x); } else if (s>=Z_VOIX&&s<Z_VOIX+(int)gVoix.size()) { gPris=s-Z_VOIX; gPx=x; gPy=y; SetCapture(w); } else if (s) { prendre(s); placer(); }
         return 0; }
-    case WM_LBUTTONUP: case WM_CAPTURECHANGED: if (gTire>=0) { gTire=-1; if (m==WM_LBUTTONUP) ReleaseCapture(); } return 0;
+    case WM_LBUTTONUP: case WM_CAPTURECHANGED:
+        if (gPris>=0) { int i=gPris; bool g=gGlisse; lacher(m==WM_CAPTURECHANGED); if (!g&&m==WM_LBUTTONUP) prendre(Z_VOIX+i); gSurvol=sous(x,y); return 0; }
+        if (gTire>=0) { gTire=-1; if (m==WM_LBUTTONUP) ReleaseCapture(); } return 0;
     case WM_MOUSEWHEEL: if (gListe) { int n=(int)table(gListe-Z_MICRO).size(); gDefile=std::max(0,std::min(std::max(0,n-VUS),gDefile-GET_WHEEL_DELTA_WPARAM(a)/120)); placer(); } return 0;
     case WM_KEYDOWN: if (touche(a)) return 0; break;
     case WM_TIMER: {
